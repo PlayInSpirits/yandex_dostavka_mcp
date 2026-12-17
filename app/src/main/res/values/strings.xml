@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Yandex Еда MCP</string>
+    <string name="btn_transfer">Перенести корзину в Яндекс Еду</string>
+    <string name="btn_diagnostics">Диагностика Intent</string>
+</resources>

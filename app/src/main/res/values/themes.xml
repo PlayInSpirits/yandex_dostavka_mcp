@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.YandexEdaMcp" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">#FCE000</item>
+        <item name="colorPrimaryVariant">#E5CB00</item>
+        <item name="colorOnPrimary">#1A1A1A</item>
+        <item name="colorSecondary">#212121</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+    </style>
+</resources>
