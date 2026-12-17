@@ -1,6 +1,9 @@
 package ru.playinspirits.yandexedamcp
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -18,6 +21,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,19 +32,18 @@ class MainActivity : AppCompatActivity() {
         IDLE,
         STARTUP_AUTH_CHECK,
         TRANSFER_ITEM,
-        VERIFY_CART
+        VERIFY_CART_STORE,
+        VERIFY_CART_ROUTE
     }
-
-    private enum class AttemptMode { DIRECT, SEARCH }
 
     private enum class ItemStatus(val label: String) {
         PENDING("ожидание"),
-        ADDED_VERIFIED("добавлен (подтверждено)"),
-        CLICKED_UNVERIFIED("нажат (ждёт проверки корзины)"),
+        CLICKED("клик по карточке выполнен (ждёт проверки корзины)"),
+        CONFIRMED_IN_CART("подтверждён в корзине"),
         ALREADY_IN_CART("уже в корзине (пропущен)"),
         OUT_OF_STOCK("нет в наличии"),
-        NOT_FOUND("не найден в филиале"),
-        BUTTON_NOT_FOUND("кнопка добавления не найдена"),
+        NOT_FOUND("не найден по ID в филиале"),
+        BUTTON_NOT_FOUND("кнопка добавления в карточке не найдена"),
         STOPPED("остановлено")
     }
 
@@ -50,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnTransfer: Button
     private lateinit var btnDiagnostics: Button
     private lateinit var btnReauth: Button
+    private lateinit var btnCopyLog: Button
     private lateinit var btnAuthDone: Button
     private lateinit var txtLog: TextView
     private lateinit var logScroll: ScrollView
@@ -62,8 +66,10 @@ class MainActivity : AppCompatActivity() {
 
     private var phase: Phase = Phase.IDLE
     private var isAuthorized = false
+    private var isAddressSet = false
+    private var lastAddressText = "не определён"
+    private var lastPlaceSlug = ProductCatalog.STORE_SLUG
     private var currentIndex = -1
-    private var currentMode = AttemptMode.DIRECT
     private var stepToken = 0
     private var activeRunnable: Runnable? = null
 
@@ -78,6 +84,7 @@ class MainActivity : AppCompatActivity() {
         btnTransfer = findViewById(R.id.btnTransfer)
         btnDiagnostics = findViewById(R.id.btnDiagnostics)
         btnReauth = findViewById(R.id.btnReauth)
+        btnCopyLog = findViewById(R.id.btnCopyLog)
         btnAuthDone = findViewById(R.id.btnAuthDone)
         txtLog = findViewById(R.id.txtLog)
         logScroll = findViewById(R.id.logScroll)
@@ -88,9 +95,9 @@ class MainActivity : AppCompatActivity() {
         setupWebView()
         setupButtons()
 
-        appendLog("Yandex Еда MCP v0.2.0-exp")
-        appendLog("Адрес эксперимента: ${ProductCatalog.TARGET_ADDRESS}")
-        appendLog("Магазин: ${ProductCatalog.STORE_NAME} (${ProductCatalog.items.size} товаров)")
+        appendLog("Yandex Еда MCP v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        appendLog("Целевой адрес: ${ProductCatalog.TARGET_ADDRESS}")
+        appendLog("Магазин: ${ProductCatalog.STORE_NAME} (${ProductCatalog.STORE_SLUG}), товаров: ${ProductCatalog.items.size}")
 
         startStartupSessionCheck()
     }
@@ -104,8 +111,13 @@ class MainActivity : AppCompatActivity() {
             cancelPendingWork()
             phase = Phase.IDLE
             setTransferUiBusy(false)
-            showWebViewForManualAction("Выполните вход в Яндекс ID и проверьте адрес доставки")
+            showWebViewForManualAction("Выполните вход в Яндекс ID и выберите адрес доставки")
             webView.loadUrl(ProductCatalog.STORE_URL)
+        }
+        btnCopyLog.setOnClickListener {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("YandexEdaMcpLog", logs.joinToString("\n")))
+            Toast.makeText(this, "Журнал скопирован", Toast.LENGTH_SHORT).show()
         }
         btnAuthDone.setOnClickListener {
             verifyManualAuthAndHide()
@@ -141,7 +153,7 @@ class MainActivity : AppCompatActivity() {
             ) {
                 if (request?.isForMainFrame == true) {
                     val code = errorResponse?.statusCode ?: return
-                    if ((code == 403 || code == 429) && (phase == Phase.TRANSFER_ITEM || phase == Phase.VERIFY_CART)) {
+                    if ((code == 403 || code == 429) && isTransferActivePhase()) {
                         abortTransfer("Ограничение доступа HTTP $code на ${request.url}.", showWeb = true)
                     }
                 }
@@ -152,7 +164,7 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest?,
                 error: WebResourceError?
             ) {
-                if (request?.isForMainFrame == true && (phase == Phase.TRANSFER_ITEM || phase == Phase.VERIFY_CART)) {
+                if (request?.isForMainFrame == true && isTransferActivePhase()) {
                     abortTransfer("Сетевая ошибка WebView: ${error?.description ?: "unknown"}.", showWeb = false)
                 }
             }
@@ -163,49 +175,63 @@ class MainActivity : AppCompatActivity() {
 
                 when (phase) {
                     Phase.STARTUP_AUTH_CHECK -> {
-                        if (isAuthUrl(currentUrl)) {
+                        if (UrlGuard.isAuthUrl(currentUrl)) {
                             handleAuthRequired("Перенаправлено на страницу входа Яндекс ID.")
                             return
                         }
-                        if (isCaptchaUrl(currentUrl)) {
+                        if (UrlGuard.isCaptchaUrl(currentUrl)) {
                             handleCaptchaRequired("Обнаружена CAPTCHA при проверке сессии.")
                             return
                         }
-                        if (isAllowedAutomationUrl(currentUrl)) {
+                        if (UrlGuard.isAllowedAutomationUrl(currentUrl)) {
                             pollSessionCheck(token, attempt = 0)
                         }
                     }
 
                     Phase.TRANSFER_ITEM -> {
-                        if (isAuthUrl(currentUrl)) {
+                        if (UrlGuard.isAuthUrl(currentUrl)) {
                             abortTransfer("Сессия истекла — требуется повторный вход в Яндекс ID.", showWeb = true)
                             return
                         }
-                        if (isCaptchaUrl(currentUrl)) {
+                        if (UrlGuard.isCaptchaUrl(currentUrl)) {
                             abortTransfer("Обнаружена CAPTCHA (/showcaptcha). Пройдите вручную.", showWeb = true)
                             return
                         }
-                        if (!isAllowedAutomationUrl(currentUrl)) {
+                        if (!UrlGuard.isAllowedAutomationUrl(currentUrl)) {
                             abortTransfer("Страница вне eda.yandex.ru: ${Uri.parse(currentUrl).host}", showWeb = true)
                             return
                         }
                         val idx = currentIndex
                         if (idx in ProductCatalog.items.indices) {
-                            pollProductPage(ProductCatalog.items[idx], currentMode, token, attempt = 0)
+                            pollProductPage(ProductCatalog.items[idx], token, attempt = 0)
                         }
                     }
 
-                    Phase.VERIFY_CART -> {
-                        if (isAuthUrl(currentUrl)) {
-                            abortTransfer("Требуется авторизация при проверке корзины.", showWeb = true)
+                    Phase.VERIFY_CART_STORE -> {
+                        if (UrlGuard.isAuthUrl(currentUrl)) {
+                            abortTransfer("Требуется авторизация при открытии корзины магазина.", showWeb = true)
                             return
                         }
-                        if (isCaptchaUrl(currentUrl)) {
-                            abortTransfer("CAPTCHA при проверке корзины.", showWeb = true)
+                        if (UrlGuard.isCaptchaUrl(currentUrl)) {
+                            abortTransfer("CAPTCHA при открытии корзины магазина.", showWeb = true)
                             return
                         }
-                        if (isAllowedAutomationUrl(currentUrl)) {
-                            pollActualCart(token, attempt = 0)
+                        if (UrlGuard.isAllowedAutomationUrl(currentUrl)) {
+                            schedule(1000L) { openStoreCartAndPoll(token) }
+                        }
+                    }
+
+                    Phase.VERIFY_CART_ROUTE -> {
+                        if (UrlGuard.isAuthUrl(currentUrl)) {
+                            abortTransfer("Требуется авторизация при проверке /cart.", showWeb = true)
+                            return
+                        }
+                        if (UrlGuard.isCaptchaUrl(currentUrl)) {
+                            abortTransfer("CAPTCHA при проверке /cart.", showWeb = true)
+                            return
+                        }
+                        if (UrlGuard.isAllowedAutomationUrl(currentUrl)) {
+                            pollCartDom(token, routeLabel = ProductCatalog.CART_URL, allowFallbackRoute = false, attempt = 0)
                         }
                     }
 
@@ -215,32 +241,35 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ==================== 1. ПРОВЕРКА И СОХРАНЕНИЕ СЕССИИ ====================
+    private fun isTransferActivePhase(): Boolean =
+        phase == Phase.TRANSFER_ITEM || phase == Phase.VERIFY_CART_STORE || phase == Phase.VERIFY_CART_ROUTE
+
+    // ==================== 1. СЕССИЯ И АДРЕС ====================
 
     private fun startStartupSessionCheck() {
         cancelPendingWork()
         phase = Phase.STARTUP_AUTH_CHECK
         stepToken++
-        setAuthStatus("Проверка сохранённой сессии...")
+        updateStatusHeader("проверка сессии...")
         hideWebView()
-        appendLog("Проверка сохранённой сессии WebView...")
+        appendLog("Проверка сохранённой сессии WebView и адреса доставки...")
         webView.loadUrl(ProductCatalog.STORE_URL)
     }
 
     private fun verifyManualAuthAndHide() {
         val currentUrl = webView.url.orEmpty()
-        if (isAuthUrl(currentUrl)) {
-            appendLog("Вход ещё не завершён (открыт ${Uri.parse(currentUrl).host}).")
+        if (UrlGuard.isAuthUrl(currentUrl)) {
+            appendLog("Вход ещё не завершён (${Uri.parse(currentUrl).host}).")
             return
         }
-        if (isCaptchaUrl(currentUrl)) {
+        if (UrlGuard.isCaptchaUrl(currentUrl)) {
             appendLog("Сначала завершите CAPTCHA вручную.")
             return
         }
         cancelPendingWork()
         phase = Phase.STARTUP_AUTH_CHECK
         stepToken++
-        if (!isAllowedAutomationUrl(currentUrl)) {
+        if (!UrlGuard.isAllowedAutomationUrl(currentUrl)) {
             webView.loadUrl(ProductCatalog.STORE_URL)
         } else {
             pollSessionCheck(stepToken, attempt = 0)
@@ -250,49 +279,30 @@ class MainActivity : AppCompatActivity() {
     private fun pollSessionCheck(expectedToken: Int, attempt: Int) {
         if (phase != Phase.STARTUP_AUTH_CHECK || stepToken != expectedToken) return
 
-        val js = """
-            (function() {
-              try {
-                var href = String(location.href || '');
-                var text = (document.body && document.body.innerText) ? document.body.innerText : '';
-                if (href.indexOf('showcaptcha') !== -1 ||
-                    document.querySelector('.CheckboxCaptcha, [class*="SmartCaptcha"], iframe[src*="captcha"]') ||
-                    /подтвердите,\s*что\s*запросы\s*отправляли\s*вы|я\s*не\s*робот/i.test(text)) {
-                  return JSON.stringify({ state: 'CAPTCHA' });
-                }
-                if (/доступ\s*ограничен|слишком\s*много\s*запросов/i.test(text)) {
-                  return JSON.stringify({ state: 'RESTRICTED' });
-                }
-                if (text.trim().length < 40) {
-                  return JSON.stringify({ state: 'LOADING' });
-                }
-                var els = Array.from(document.querySelectorAll('button, a'));
-                var hasLoginBtn = els.some(function(el) {
-                  var r = el.getBoundingClientRect();
-                  if (r.width <= 0 || r.height <= 0 || r.top > 200) return false;
-                  var t = (el.innerText || '').trim().toLowerCase();
-                  return t === 'войти' || t === 'log in' || t === 'sign in';
-                });
-                if (hasLoginBtn) {
-                  return JSON.stringify({ state: 'NOT_LOGGED_IN' });
-                }
-                return JSON.stringify({ state: 'AUTHORIZED' });
-              } catch (e) {
-                return JSON.stringify({ state: 'ERROR', detail: String(e) });
-              }
-            })();
-        """.trimIndent()
-
-        evaluateOnAllowedPage(js) { json ->
+        evaluateOnAllowedPage(DomScriptBuilder.sessionAndAddressCheckScript()) { json ->
             if (phase != Phase.STARTUP_AUTH_CHECK || stepToken != expectedToken) return@evaluateOnAllowedPage
+            val url = json?.optString("url").orEmpty()
+            UrlGuard.extractPlaceSlug(url)?.let { lastPlaceSlug = it }
+
             when (json?.optString("state")) {
                 "AUTHORIZED" -> {
                     isAuthorized = true
+                    isAddressSet = true
+                    lastAddressText = json.optString("addressText", "установлен")
                     phase = Phase.IDLE
                     CookieManager.getInstance().flush()
-                    setAuthStatus("Авторизован (сессия сохранена, WebView скрыт)")
+                    updateStatusHeader("Авторизован | адрес: $lastAddressText")
                     hideWebView()
-                    appendLog("Сессия Яндекс ID активна. WebView скрыт.")
+                    appendLog("Состояние авторизации: OK | Адрес: $lastAddressText | Магазин: ${ProductCatalog.STORE_NAME} ($lastPlaceSlug)")
+                }
+                "ADDRESS_NOT_SET" -> {
+                    isAuthorized = true
+                    isAddressSet = false
+                    lastAddressText = json.optString("addressText", "Укажите адрес")
+                    phase = Phase.IDLE
+                    updateStatusHeader("Авторизован, но НЕ указан адрес доставки")
+                    showWebViewForManualAction("Выберите адрес: ${ProductCatalog.TARGET_ADDRESS}, затем нажмите «Проверить вход и скрыть»")
+                    appendLog("Состояние авторизации: OK | Ошибка адреса: $lastAddressText")
                 }
                 "NOT_LOGGED_IN" -> {
                     handleAuthRequired("Кнопка «Войти» видна на eda.yandex.ru — войдите в Яндекс ID вручную.")
@@ -303,9 +313,9 @@ class MainActivity : AppCompatActivity() {
                 "RESTRICTED" -> {
                     isAuthorized = false
                     phase = Phase.IDLE
-                    setAuthStatus("Ограничение доступа")
+                    updateStatusHeader("Ограничение доступа")
                     showWebViewForManualAction("Ограничение доступа на eda.yandex.ru")
-                    appendLog("Ограничение доступа на странице.")
+                    appendLog("Причина ошибки: ограничение доступа на странице.")
                 }
                 "LOADING" -> {
                     if (attempt < 12) {
@@ -327,33 +337,38 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleAuthRequired(reason: String) {
         isAuthorized = false
+        isAddressSet = false
         phase = Phase.IDLE
-        setAuthStatus("Требуется авторизация Яндекс ID")
-        showWebViewForManualAction("Войдите в Яндекс ID и выберите адрес (Архивная ул., 4)")
-        appendLog("Авторизация: $reason")
+        updateStatusHeader("Требуется авторизация Яндекс ID")
+        showWebViewForManualAction("Войдите в Яндекс ID и выберите адрес (${ProductCatalog.TARGET_ADDRESS})")
+        appendLog("Состояние авторизации: требуется вход ($reason)")
     }
 
     private fun handleCaptchaRequired(reason: String) {
         phase = Phase.IDLE
-        setAuthStatus("Требуется ручное действие (CAPTCHA)")
+        updateStatusHeader("Требуется ручное действие (CAPTCHA)")
         showWebViewForManualAction("Пройдите CAPTCHA вручную, затем нажмите «Проверить вход и скрыть»")
-        appendLog("CAPTCHA: $reason")
+        appendLog("Причина остановки: CAPTCHA ($reason)")
     }
 
-    // ==================== 2. ДЕТЕРМИНИРОВАННЫЙ ПЕРЕНОС 6 ТОВАРОВ ====================
+    // ==================== 2. ПЕРЕНОС ПО КАРТОЧКАМ ====================
 
     private fun startTransferFlow() {
         if (phase != Phase.IDLE) return
 
         if (!isAuthorized) {
-            appendLog("СТОП: нет подтверждённой авторизации. Выполните вход в Яндекс ID.")
+            appendLog("СТОП: нет подтверждённой авторизации.")
             showWebViewForManualAction("Войдите в Яндекс ID и нажмите «Проверить вход и скрыть»")
+            return
+        }
+        if (!isAddressSet) {
+            appendLog("СТОП: адрес доставки не задан ($lastAddressText).")
+            showWebViewForManualAction("Укажите адрес ${ProductCatalog.TARGET_ADDRESS} и нажмите «Проверить вход и скрыть»")
             return
         }
 
         if (confirmedInCartIds.size == ProductCatalog.items.size) {
-            appendLog("Все 6 товаров уже подтверждены в этой сессии — повторное добавление заблокировано.")
-            appendLog("Проверяем фактическое содержимое корзины перед открытием приложения...")
+            appendLog("Все ${ProductCatalog.items.size} товаров уже подтверждены в этой сессии — повторное добавление заблокировано.")
             setTransferUiBusy(true)
             startActualCartVerification()
             return
@@ -361,7 +376,8 @@ class MainActivity : AppCompatActivity() {
 
         setTransferUiBusy(true)
         hideWebView()
-        appendLog("=== СТАРТ ПЕРЕНОСА (${ProductCatalog.items.size} товаров, скрытый WebView) ===")
+        appendLog("=== СТАРТ ПЕРЕНОСА v${BuildConfig.VERSION_NAME} ===")
+        appendLog("Авторизация: OK | Адрес: $lastAddressText | Магазин: ${ProductCatalog.STORE_NAME} ($lastPlaceSlug)")
         currentIndex = -1
         processNextItem()
     }
@@ -375,7 +391,7 @@ class MainActivity : AppCompatActivity() {
         ) {
             val skipped = ProductCatalog.items[currentIndex]
             itemStatuses[skipped.id] = ItemStatus.ALREADY_IN_CART
-            appendLog("${skipped.title}: пропущен (уже в корзине)")
+            appendLog("[${skipped.id}] ${skipped.title}: пропущен (уже подтверждён в корзине)")
             currentIndex++
         }
 
@@ -385,418 +401,237 @@ class MainActivity : AppCompatActivity() {
         }
 
         val item = ProductCatalog.items[currentIndex]
-        loadItemAttempt(item, AttemptMode.DIRECT)
-    }
-
-    private fun loadItemAttempt(item: ProductItem, mode: AttemptMode) {
-        cancelPendingWork()
         phase = Phase.TRANSFER_ITEM
-        currentMode = mode
         stepToken++
         val expectedToken = stepToken
-
-        val targetUrl = if (mode == AttemptMode.DIRECT) item.url else item.searchUrl()
-        val modeLabel = if (mode == AttemptMode.DIRECT) "прямая карточка" else "поиск в Пятёрочке («${item.searchQuery}»)"
-        appendLog("${item.title} [$modeLabel]: загрузка...")
+        appendLog("Открытие [${item.id}] ${item.title}")
 
         schedule(20000L) {
             if (phase == Phase.TRANSFER_ITEM && stepToken == expectedToken) {
-                appendLog("${item.title} [$modeLabel]: таймаут 20с")
-                fallbackOrContinue(item, mode, ItemStatus.STOPPED)
+                itemStatuses[item.id] = ItemStatus.STOPPED
+                appendLog("[${item.id}] Причина ошибки: таймаут загрузки карточки (20с)")
+                processNextItem()
             }
         }
-        webView.loadUrl(targetUrl)
+        webView.loadUrl(item.url)
     }
 
-    private fun fallbackOrContinue(item: ProductItem, mode: AttemptMode, statusOnFail: ItemStatus) {
-        if (mode == AttemptMode.DIRECT) {
-            appendLog("${item.title}: переходим к запасному поиску в том же магазине...")
-            loadItemAttempt(item, AttemptMode.SEARCH)
-        } else {
-            itemStatuses[item.id] = statusOnFail
-            processNextItem()
-        }
-    }
-
-    private fun pollProductPage(item: ProductItem, mode: AttemptMode, expectedToken: Int, attempt: Int) {
+    private fun pollProductPage(item: ProductItem, expectedToken: Int, attempt: Int) {
         if (phase != Phase.TRANSFER_ITEM || stepToken != expectedToken) return
 
-        val isSearch = mode == AttemptMode.SEARCH
-        val js = """
-            (function() {
-              try {
-                var href = String(location.href || '');
-                var title = String(document.title || '');
-                var bodyText = (document.body && document.body.innerText) ? document.body.innerText : '';
-                if (href.indexOf('showcaptcha') !== -1 ||
-                    document.querySelector('.CheckboxCaptcha, [class*="SmartCaptcha"], iframe[src*="captcha"]') ||
-                    /подтвердите,\s*что\s*запросы\s*отправляли\s*вы|я\s*не\s*робот/i.test(bodyText)) {
-                  return JSON.stringify({ state: 'CAPTCHA' });
-                }
-                if (/доступ\s*ограничен|слишком\s*много\s*запросов/i.test(bodyText)) {
-                  return JSON.stringify({ state: 'RESTRICTED' });
-                }
-
-                function isVisible(el) {
-                  if (!el) return false;
-                  var r = el.getBoundingClientRect();
-                  var s = window.getComputedStyle(el);
-                  return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
-                }
-
-                // Проверка на сброс авторизации
-                var headerEls = Array.from(document.querySelectorAll('button, a'));
-                var hasLoginBtn = headerEls.some(function(el) {
-                  var r = el.getBoundingClientRect();
-                  if (r.width <= 0 || r.height <= 0 || r.top > 180) return false;
-                  var t = (el.innerText || '').trim().toLowerCase();
-                  return t === 'войти' || t === 'log in';
-                });
-                if (hasLoginBtn) {
-                  return JSON.stringify({ state: 'AUTH_REQUIRED' });
-                }
-
-                var isSearchMode = ${if (isSearch) "true" else "false"};
-
-                if (!isSearchMode) {
-                  if (/страница\s*не\s*найдена|товар\s*не\s*найден|такого\s*товара\s*нет/i.test(bodyText)) {
-                    return JSON.stringify({ state: 'NOT_FOUND', url: href });
-                  }
-                  if (/нет\s*в\s*наличии|товар\s*закончился|разобрали/i.test(bodyText)) {
-                    return JSON.stringify({ state: 'OUT_OF_STOCK', url: href });
-                  }
-                } else {
-                  if (/ничего\s*не\s*найдено|по\s*вашему\s*запросу\s*ничего/i.test(bodyText)) {
-                    return JSON.stringify({ state: 'NOT_FOUND', url: href });
-                  }
-                }
-
-                // Для прямой карточки: проверяем, не в корзине ли уже товар
-                if (!isSearchMode) {
-                  var decSelectors = [
-                    '[data-testid="amount-select-decrement"]',
-                    '[data-testid*="decrement"]',
-                    '[data-testid*="minus"]',
-                    '[data-testid*="remove-from-cart"]',
-                    'button[aria-label*="Уменьшить" i]',
-                    'button[aria-label*="Убрать" i]'
-                  ];
-                  for (var d = 0; d < decSelectors.length; d++) {
-                    var decEl = document.querySelector(decSelectors[d]);
-                    if (isVisible(decEl)) {
-                      return JSON.stringify({ state: 'ALREADY_IN_CART', url: href });
-                    }
-                  }
-                }
-
-                var forbidden = /оформить|оплат|заказать|перейти\s*к\s*оплате|подтвердить\s*заказ|войти/i;
-
-                // Приоритетный поиск кнопки добавления товара
-                var primarySelectors = isSearchMode
-                  ? [
-                      '[data-testid="add-to-cart"]',
-                      '[data-testid="product-card-root"] button[aria-label*="Добавить" i]',
-                      '[data-testid="product-card-root"] button'
-                    ]
-                  : [
-                      '[data-testid="product-full-card-add-to-cart"]',
-                      '[data-testid="add-to-cart"]',
-                      'button[aria-label*="Добавить" i]',
-                      'button[aria-label*="В корзину" i]'
-                    ];
-
-                var targetBtn = null;
-                var matchedBy = '';
-
-                for (var s = 0; s < primarySelectors.length; s++) {
-                  var candidates = Array.from(document.querySelectorAll(primarySelectors[s]));
-                  for (var c = 0; c < candidates.length; c++) {
-                    var cand = candidates[c];
-                    if (!isVisible(cand) || cand.disabled) continue;
-                    var ct = (cand.innerText || cand.getAttribute('aria-label') || '').trim();
-                    if (forbidden.test(ct)) continue;
-                    // В режиме поиска пропускаем кнопки минус/удалить, если товар уже в корзине
-                    if (isSearchMode && /уменьш|убрать|удалить|−|-/i.test(ct)) {
-                      return JSON.stringify({ state: 'ALREADY_IN_CART', url: href });
-                    }
-                    targetBtn = cand;
-                    matchedBy = primarySelectors[s];
-                    break;
-                  }
-                  if (targetBtn) break;
-                }
-
-                if (!targetBtn) {
-                  var allBtns = Array.from(document.querySelectorAll('button'));
-                  for (var b = 0; b < allBtns.length; b++) {
-                    var btn = allBtns[b];
-                    if (!isVisible(btn) || btn.disabled) continue;
-                    var bt = ((btn.innerText || '') + ' ' + (btn.getAttribute('aria-label') || '')).trim();
-                    if (forbidden.test(bt)) continue;
-                    if (/(добавить|в\s*корзину)/i.test(bt)) {
-                      targetBtn = btn;
-                      matchedBy = 'text:' + bt.slice(0, 32);
-                      break;
-                    }
-                  }
-                }
-
-                if (targetBtn) {
-                  targetBtn.scrollIntoView({ block: 'center' });
-                  targetBtn.click();
-                  return JSON.stringify({ state: 'CLICKED', matchedBy: matchedBy, url: href });
-                }
-
-                // Собираем диагностику кнопок для лога (если SPA ещё грузится — вернём LOADING)
-                var visibleBtns = Array.from(document.querySelectorAll('button'))
-                  .filter(isVisible)
-                  .slice(0, 8)
-                  .map(function(x) {
-                    return (x.getAttribute('data-testid') || '') + ':' + (x.innerText || x.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 24);
-                  });
-
-                return JSON.stringify({
-                  state: 'WAITING',
-                  url: href,
-                  title: title.slice(0, 50),
-                  btns: visibleBtns
-                });
-              } catch (e) {
-                return JSON.stringify({ state: 'ERROR', detail: String(e) });
-              }
-            })();
-        """.trimIndent()
-
-        evaluateOnAllowedPage(js) { json ->
+        evaluateOnAllowedPage(DomScriptBuilder.productCardActionScript(item.id)) { json ->
             if (phase != Phase.TRANSFER_ITEM || stepToken != expectedToken) return@evaluateOnAllowedPage
+            val url = json?.optString("url").orEmpty()
+            UrlGuard.extractPlaceSlug(url)?.let { lastPlaceSlug = it }
+            val addr = json?.optString("addressText").orEmpty()
+            if (addr.isNotBlank()) lastAddressText = addr
+
             when (json?.optString("state")) {
-                "CAPTCHA" -> abortTransfer("CAPTCHA на «${item.title}». Пройдите вручную.", showWeb = true)
-                "AUTH_REQUIRED" -> abortTransfer("Потеряна авторизация на «${item.title}».", showWeb = true)
-                "RESTRICTED" -> abortTransfer("Ограничение доступа на «${item.title}».", showWeb = true)
+                "CAPTCHA" -> abortTransfer("CAPTCHA на товаре [${item.id}].", showWeb = true)
+                "AUTH_REQUIRED" -> abortTransfer("Потеряна авторизация на товаре [${item.id}].", showWeb = true)
+                "ADDRESS_REQUIRED" -> {
+                    isAddressSet = false
+                    abortTransfer("Потерян адрес доставки на товаре [${item.id}] («$addr»).", showWeb = true)
+                }
+                "RESTRICTED" -> abortTransfer("Ограничение доступа на товаре [${item.id}].", showWeb = true)
                 "NOT_FOUND" -> {
-                    appendLog("${item.title}: товар не найден (${json.optString("url")})")
-                    fallbackOrContinue(item, mode, ItemStatus.NOT_FOUND)
+                    itemStatuses[item.id] = ItemStatus.NOT_FOUND
+                    appendLog("[${item.id}] ${item.title}: товар не найден по ID (замена поиском отключена). Магазин: $lastPlaceSlug")
+                    processNextItem()
                 }
                 "OUT_OF_STOCK" -> {
-                    appendLog("${item.title}: нет в наличии")
-                    fallbackOrContinue(item, mode, ItemStatus.OUT_OF_STOCK)
+                    itemStatuses[item.id] = ItemStatus.OUT_OF_STOCK
+                    appendLog("[${item.id}] ${item.title}: нет в наличии (${json.optString("cardTitle")})")
+                    processNextItem()
                 }
                 "ALREADY_IN_CART" -> {
                     itemStatuses[item.id] = ItemStatus.ALREADY_IN_CART
                     confirmedInCartIds.add(item.id)
-                    appendLog("${item.title}: уже в корзине (повторно не добавлялся)")
+                    appendLog("[${item.id}] ${item.title}: уже в корзине (qty=${json.optString("qty")}), пропущен")
                     processNextItem()
                 }
                 "CLICKED" -> {
-                    val matchedBy = json.optString("matchedBy")
-                    appendLog("${item.title}: клик ($matchedBy), проверка отклика...")
-                    schedule(1400L) {
-                        verifyClickEffect(item, expectedToken, attempt = 0)
-                    }
+                    itemStatuses[item.id] = ItemStatus.CLICKED
+                    val elem = json.optString("matchedElement")
+                    val cardTitle = json.optString("cardTitle")
+                    appendLog("[${item.id}] Карточка: «$cardTitle» | Элемент: $elem | Адрес: $lastAddressText | Клик выполнен")
+                    schedule(900L) { processNextItem() }
                 }
                 "WAITING" -> {
                     if (attempt < 13) {
-                        schedule(650L) { pollProductPage(item, mode, expectedToken, attempt + 1) }
+                        schedule(650L) { pollProductPage(item, expectedToken, attempt + 1) }
                     } else {
+                        itemStatuses[item.id] = ItemStatus.BUTTON_NOT_FOUND
                         val btns = json.optJSONArray("btns")?.toString() ?: "[]"
-                        appendLog("${item.title}: кнопка не найдена. URL=${json.optString("url")} | btns=$btns")
-                        fallbackOrContinue(item, mode, ItemStatus.BUTTON_NOT_FOUND)
+                        appendLog("[${item.id}] Причина ошибки: кнопка добавления в карточке не найдена. btns=$btns")
+                        processNextItem()
                     }
                 }
                 else -> {
                     if (attempt < 5) {
-                        schedule(650L) { pollProductPage(item, mode, expectedToken, attempt + 1) }
+                        schedule(650L) { pollProductPage(item, expectedToken, attempt + 1) }
                     } else {
-                        appendLog("${item.title}: ошибка DOM (${json?.optString("detail") ?: "нет ответа"})")
-                        fallbackOrContinue(item, mode, ItemStatus.STOPPED)
+                        itemStatuses[item.id] = ItemStatus.STOPPED
+                        appendLog("[${item.id}] Причина ошибки: ${json?.optString("detail") ?: "ошибка DOM"}")
+                        processNextItem()
                     }
                 }
             }
         }
     }
 
-    private fun verifyClickEffect(item: ProductItem, expectedToken: Int, attempt: Int) {
-        if (phase != Phase.TRANSFER_ITEM || stepToken != expectedToken) return
+    // ==================== 3. ФАКТИЧЕСКАЯ ПРОВЕРКА КОРЗИНЫ ====================
 
-        val verifyJs = """
-            (function() {
-              try {
-                function isVisible(el) {
-                  if (!el) return false;
-                  var r = el.getBoundingClientRect();
-                  return r.width > 0 && r.height > 0;
-                }
-                var decSelectors = [
-                  '[data-testid="amount-select-decrement"]',
-                  '[data-testid*="decrement"]',
-                  '[data-testid*="minus"]',
-                  '[data-testid*="counter"]',
-                  'button[aria-label*="Уменьшить" i]',
-                  'button[aria-label*="Убрать" i]'
-                ];
-                for (var i = 0; i < decSelectors.length; i++) {
-                  if (isVisible(document.querySelector(decSelectors[i]))) {
-                    return JSON.stringify({ confirmed: true, reason: 'counter' });
-                  }
-                }
-                var addBtn = document.querySelector('[data-testid="product-full-card-add-to-cart"]');
-                if (!addBtn || !isVisible(addBtn)) {
-                  var cartBtn = document.querySelector('[data-testid="cart-button"], a[href*="/cart"]');
-                  if (cartBtn && /\d/.test(cartBtn.innerText || '')) {
-                    return JSON.stringify({ confirmed: true, reason: 'cart-badge' });
-                  }
-                }
-                return JSON.stringify({ confirmed: false });
-              } catch (e) {
-                return JSON.stringify({ confirmed: false });
-              }
-            })();
-        """.trimIndent()
+    private fun startActualCartVerification() {
+        cancelPendingWork()
+        phase = Phase.VERIFY_CART_STORE
+        stepToken++
+        val expectedToken = stepToken
+        appendLog("=== ПРОВЕРКА ФАКТИЧЕСКОЙ КОРЗИНЫ ===")
+        appendLog("Шаг 1: открытие магазина ${ProductCatalog.STORE_URL} для проверки панели корзины...")
+        schedule(18000L) {
+            if (phase == Phase.VERIFY_CART_STORE && stepToken == expectedToken) {
+                appendLog("Таймаут загрузки магазина для корзины, пробуем маршрут ${ProductCatalog.CART_URL}...")
+                startFallbackCartRouteVerification()
+            }
+        }
+        webView.loadUrl(ProductCatalog.STORE_URL)
+    }
 
-        evaluateOnAllowedPage(verifyJs) { json ->
-            if (phase != Phase.TRANSFER_ITEM || stepToken != expectedToken) return@evaluateOnAllowedPage
-            if (json?.optBoolean("confirmed") == true) {
-                itemStatuses[item.id] = ItemStatus.ADDED_VERIFIED
-                confirmedInCartIds.add(item.id)
-                appendLog("${item.title}: ДОБАВЛЕН (${json.optString("reason")})")
-                processNextItem()
-            } else if (attempt < 3) {
-                schedule(700L) { verifyClickEffect(item, expectedToken, attempt + 1) }
+    private fun openStoreCartAndPoll(expectedToken: Int) {
+        if (phase != Phase.VERIFY_CART_STORE || stepToken != expectedToken) return
+        evaluateOnAllowedPage(DomScriptBuilder.openStoreCartDrawerScript()) { json ->
+            if (phase != Phase.VERIFY_CART_STORE || stepToken != expectedToken) return@evaluateOnAllowedPage
+            if (json?.optBoolean("opened") == true) {
+                val method = json.optString("method")
+                appendLog("Панель корзины открыта в магазине ($method), читаем позиции...")
+                schedule(1200L) {
+                    pollCartDom(
+                        expectedToken = expectedToken,
+                        routeLabel = "${ProductCatalog.STORE_URL} -> drawer($method)",
+                        allowFallbackRoute = true,
+                        attempt = 0
+                    )
+                }
             } else {
-                itemStatuses[item.id] = ItemStatus.CLICKED_UNVERIFIED
-                confirmedInCartIds.add(item.id)
-                appendLog("${item.title}: клик выполнен (финальное подтверждение будет на экране корзины)")
-                processNextItem()
+                appendLog("Кнопка корзины в магазине не найдена, проверяем маршрут ${ProductCatalog.CART_URL}...")
+                startFallbackCartRouteVerification()
             }
         }
     }
 
-    // ==================== 3. ПРОВЕРКА ФАКТИЧЕСКОГО СОДЕРЖИМОГО КОРЗИНЫ ====================
-
-    private fun startActualCartVerification() {
+    private fun startFallbackCartRouteVerification() {
         cancelPendingWork()
-        phase = Phase.VERIFY_CART
+        phase = Phase.VERIFY_CART_ROUTE
         stepToken++
         val expectedToken = stepToken
-        appendLog("=== ПРОВЕРКА ФАКТИЧЕСКОГО СОДЕРЖИМОГО КОРЗИНЫ ===")
-        schedule(18000L) {
-            if (phase == Phase.VERIFY_CART && stepToken == expectedToken) {
-                finishWithCartResult(cartItems = emptyList(), verified = false, note = "таймаут загрузки /cart")
+        schedule(16000L) {
+            if (phase == Phase.VERIFY_CART_ROUTE && stepToken == expectedToken) {
+                finalizeWithCartState(CartReadState.Unreadable(ProductCatalog.CART_URL, "таймаут маршрута /cart"))
             }
         }
         webView.loadUrl(ProductCatalog.CART_URL)
     }
 
-    private fun pollActualCart(expectedToken: Int, attempt: Int) {
-        if (phase != Phase.VERIFY_CART || stepToken != expectedToken) return
+    private fun pollCartDom(
+        expectedToken: Int,
+        routeLabel: String,
+        allowFallbackRoute: Boolean,
+        attempt: Int
+    ) {
+        if (stepToken != expectedToken) return
+        if (phase != Phase.VERIFY_CART_STORE && phase != Phase.VERIFY_CART_ROUTE) return
 
-        val cartJs = """
-            (function() {
-              try {
-                var href = String(location.href || '');
-                var bodyText = (document.body && document.body.innerText) ? document.body.innerText : '';
-                if (href.indexOf('showcaptcha') !== -1 ||
-                    /подтвердите,\s*что\s*запросы\s*отправляли\s*вы|я\s*не\s*робот/i.test(bodyText)) {
-                  return JSON.stringify({ state: 'CAPTCHA' });
-                }
-                if (/корзина\s*пуста|в\s*корзине\s*пока\s*пусто|пока\s*пусто/i.test(bodyText)) {
-                  return JSON.stringify({ state: 'EMPTY', items: [] });
-                }
-
-                var selectors = [
-                  '[data-testid="cart-item-name"]',
-                  '[data-testid*="cart-item"] [class*="name" i]',
-                  '[data-testid*="cart-item"] [class*="title" i]',
-                  '[data-testid*="cart-item"]'
-                ];
-                var names = [];
-                for (var s = 0; s < selectors.length; s++) {
-                  var nodes = Array.from(document.querySelectorAll(selectors[s]));
-                  if (nodes.length > 0) {
-                    names = nodes.map(function(n) {
-                      return (n.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 60);
-                    }).filter(function(t) { return t.length > 1; });
-                    if (names.length > 0) break;
-                  }
-                }
-
-                // Запасной способ: ищем счётчики количества товаров в корзине
-                if (names.length === 0) {
-                  var decs = document.querySelectorAll(
-                    '[data-testid="amount-select-decrement"], [data-testid*="decrement"], button[aria-label*="Уменьшить" i]'
-                  );
-                  if (decs.length > 0) {
-                    for (var k = 0; k < decs.length; k++) {
-                      names.push('Позиция #' + (k + 1));
-                    }
-                  }
-                }
-
-                if (names.length > 0) {
-                  return JSON.stringify({ state: 'READY', items: names });
-                }
-                return JSON.stringify({ state: 'LOADING', snippet: bodyText.replace(/\s+/g, ' ').trim().slice(0, 140) });
-              } catch (e) {
-                return JSON.stringify({ state: 'ERROR', detail: String(e) });
-              }
-            })();
-        """.trimIndent()
-
-        evaluateOnAllowedPage(cartJs) { json ->
-            if (phase != Phase.VERIFY_CART || stepToken != expectedToken) return@evaluateOnAllowedPage
+        evaluateOnAllowedPage(DomScriptBuilder.readCartScript()) { json ->
+            if (stepToken != expectedToken) return@evaluateOnAllowedPage
             when (json?.optString("state")) {
-                "CAPTCHA" -> abortTransfer("CAPTCHA при проверке корзины.", showWeb = true)
-                "EMPTY" -> finishWithCartResult(cartItems = emptyList(), verified = true, note = "Корзина пуста")
-                "READY" -> {
+                "CAPTCHA" -> abortTransfer("CAPTCHA при чтении корзины ($routeLabel).", showWeb = true)
+                "ITEMS_READ" -> {
                     val arr = json.optJSONArray("items") ?: JSONArray()
-                    val list = (0 until arr.length()).map { arr.getString(it) }
-                    finishWithCartResult(cartItems = list, verified = true, note = "Найдено позиций: ${list.size}")
+                    val parsed = (0 until arr.length()).mapNotNull { idx ->
+                        val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+                        CartLineItem(
+                            name = obj.optString("name"),
+                            productId = obj.optString("productId").takeIf { it.isNotBlank() && it != "null" },
+                            quantity = obj.optInt("quantity", 1)
+                        )
+                    }
+                    finalizeWithCartState(CartReadState.ItemsRead(parsed, routeLabel))
+                }
+                "EMPTY" -> {
+                    finalizeWithCartState(CartReadState.Empty(routeLabel, json.optString("reason", "пусто")))
+                }
+                "UNREADABLE" -> {
+                    val reason = json.optString("reason", "нечитаемо")
+                    if (allowFallbackRoute) {
+                        appendLog("Корзина в магазине не прочитана ($reason), проверяем ${ProductCatalog.CART_URL}...")
+                        startFallbackCartRouteVerification()
+                    } else {
+                        finalizeWithCartState(CartReadState.Unreadable(routeLabel, reason))
+                    }
                 }
                 "LOADING" -> {
-                    if (attempt < 12) {
-                        schedule(700L) { pollActualCart(expectedToken, attempt + 1) }
+                    if (attempt < 10) {
+                        schedule(700L) { pollCartDom(expectedToken, routeLabel, allowFallbackRoute, attempt + 1) }
                     } else {
-                        finishWithCartResult(
-                            cartItems = emptyList(),
-                            verified = false,
-                            note = "Не удалось прочитать корзину (${json.optString("snippet")})"
-                        )
+                        val snippet = json.optString("snippet")
+                        if (allowFallbackRoute) {
+                            appendLog("Содержимое корзины в магазине не появилось ($snippet), проверяем ${ProductCatalog.CART_URL}...")
+                            startFallbackCartRouteVerification()
+                        } else {
+                            finalizeWithCartState(CartReadState.Unreadable(routeLabel, "элементы корзины не найдены: $snippet"))
+                        }
                     }
                 }
                 else -> {
-                    if (attempt < 4) {
-                        schedule(700L) { pollActualCart(expectedToken, attempt + 1) }
-                    } else {
-                        finishWithCartResult(cartItems = emptyList(), verified = false, note = "Ошибка чтения корзины")
-                    }
+                    finalizeWithCartState(CartReadState.Unreadable(routeLabel, "нет ответа DOM"))
                 }
             }
         }
     }
 
-    private fun finishWithCartResult(cartItems: List<String>, verified: Boolean, note: String) {
+    private fun finalizeWithCartState(cartState: CartReadState) {
         cancelPendingWork()
         phase = Phase.IDLE
         setTransferUiBusy(false)
         CookieManager.getInstance().flush()
 
-        appendLog("=== ИТОГ ПЕРЕНОСА ===")
-        ProductCatalog.items.forEach { item ->
-            appendLog("• ${item.title} -> ${itemStatuses[item.id]?.label}")
-        }
-        appendLog("Фактическая корзина (/cart): $note")
-        cartItems.forEachIndexed { i, title ->
-            appendLog("  [${i + 1}] $title")
+        val summary = TransferValidator.evaluateCart(ProductCatalog.items, cartState)
+        confirmedInCartIds.clear()
+        confirmedInCartIds.addAll(summary.matchedProducts.keys)
+
+        summary.matchedProducts.keys.forEach { id ->
+            itemStatuses[id] = ItemStatus.CONFIRMED_IN_CART
         }
 
-        if (!verified || cartItems.isEmpty()) {
-            // Сбрасываем кэш подтверждений, если в реальной корзине 0 товаров, чтобы пользователь мог повторить.
-            confirmedInCartIds.clear()
-            appendLog("РЕЗУЛЬТАТ: перенос НЕ подтверждён (0 товаров в корзине). Официальное приложение НЕ открывается.")
+        appendLog("=== ИТОГ ПРОВЕРКИ КОРЗИНЫ ===")
+        when (cartState) {
+            is CartReadState.ItemsRead -> {
+                appendLog("Маршрут: ${cartState.route} | Позиций в корзине: ${cartState.items.size}")
+                cartState.items.forEachIndexed { i, line ->
+                    appendLog("  [${i + 1}] ${line.name} | id=${line.productId ?: "нет"} | qty=${line.quantity}")
+                }
+            }
+            is CartReadState.Empty -> {
+                appendLog("Маршрут: ${cartState.route} | Состояние: КОРЗИНА ПУСТА (${cartState.reason})")
+            }
+            is CartReadState.Unreadable -> {
+                appendLog("Маршрут: ${cartState.route} | Состояние: НЕВОЗМОЖНО ПРОЧИТАТЬ КОРЗИНУ (${cartState.reason})")
+            }
+        }
+
+        ProductCatalog.items.forEach { item ->
+            val matchedLine = summary.matchedProducts[item.id]
+            val lineDesc = if (matchedLine != null) "qty=${matchedLine.quantity}" else itemStatuses[item.id]?.label
+            appendLog("• [${item.id}] ${item.title} -> $lineDesc")
+        }
+        appendLog("Решение: ${summary.reason}")
+
+        if (!summary.canOpenOfficialApp) {
+            appendLog("Официальное приложение НЕ открывается (перенос не подтверждён).")
             return
         }
 
-        appendLog("РЕЗУЛЬТАТ: в корзине подтверждено ${cartItems.size} поз. Открываем официальное приложение Яндекс Еды...")
         val (launched, launchMsg) = IntentDiagnostics.openOfficialYandexEda(this, ProductCatalog.CART_URL)
         appendLog("Запуск ru.foodfox.client: ${if (launched) "OK" else "FAIL"} — $launchMsg")
     }
@@ -807,9 +642,9 @@ class MainActivity : AppCompatActivity() {
         stepToken++
         setTransferUiBusy(false)
         appendLog("ОСТАНОВЛЕНО: $reason")
-        appendLog("Официальное приложение НЕ открывается из-за остановки переноса.")
+        appendLog("Официальное приложение НЕ открывается.")
         if (showWeb) {
-            setAuthStatus("Требуется ручное действие")
+            updateStatusHeader("Требуется ручное действие")
             showWebViewForManualAction(reason)
         }
     }
@@ -825,8 +660,8 @@ class MainActivity : AppCompatActivity() {
         mainPanel.visibility = View.VISIBLE
     }
 
-    private fun setAuthStatus(status: String) {
-        txtAuthStatus.text = "Статус авторизации: $status"
+    private fun updateStatusHeader(status: String) {
+        txtAuthStatus.text = "v${BuildConfig.VERSION_NAME} | $status"
     }
 
     private fun setTransferUiBusy(busy: Boolean) {
@@ -849,7 +684,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun evaluateOnAllowedPage(script: String, onResult: (JSONObject?) -> Unit) {
         val currentUrl = webView.url.orEmpty()
-        if (!isAllowedAutomationUrl(currentUrl)) {
+        if (!UrlGuard.isAllowedAutomationUrl(currentUrl)) {
             onResult(null)
             return
         }
@@ -865,31 +700,6 @@ class MainActivity : AppCompatActivity() {
                 onResult(null)
             }
         }
-    }
-
-    private fun isAllowedAutomationUrl(rawUrl: String): Boolean {
-        val uri = Uri.parse(rawUrl)
-        val scheme = uri.scheme?.lowercase() ?: return false
-        val host = uri.host?.lowercase() ?: return false
-        val path = uri.path?.lowercase().orEmpty()
-        if (scheme != "https") return false
-        if (host != "eda.yandex.ru" && host != "eda.yandex") return false
-        if (path.startsWith("/showcaptcha")) return false
-        if (path.contains("/auth") || path.contains("/passport")) return false
-        return true
-    }
-
-    private fun isAuthUrl(rawUrl: String): Boolean {
-        val host = Uri.parse(rawUrl).host?.lowercase().orEmpty()
-        return host.contains("passport.yandex") ||
-            host.contains("id.yandex") ||
-            host.contains("oauth.yandex") ||
-            host.contains("login.yandex")
-    }
-
-    private fun isCaptchaUrl(rawUrl: String): Boolean {
-        val path = Uri.parse(rawUrl).path?.lowercase().orEmpty()
-        return path.startsWith("/showcaptcha")
     }
 
     private fun appendLog(line: String) {

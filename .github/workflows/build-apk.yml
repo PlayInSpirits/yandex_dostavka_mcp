@@ -1,8 +1,9 @@
-name: Build Android APK
+name: Build Versioned Signed APK
 
 on:
   push:
-    branches: [ main ]
+    tags:
+      - 'v*.*.*'
   workflow_dispatch:
 
 permissions:
@@ -27,29 +28,95 @@ jobs:
         with:
           gradle-version: 8.10.2
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
+      - name: Run Regression Unit Tests
+        run: gradle testDebugUnitTest testReleaseUnitTest --no-daemon
 
-      - name: Rename APK
+      - name: Decode Signing Keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk yandex-eda-mcp-debug.apk
-          ls -lh yandex-eda-mcp-debug.apk
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "ERROR: ANDROID_KEYSTORE_BASE64 secret is missing"
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          chmod 600 "$RUNNER_TEMP/release.jks"
+
+      - name: Build Signed Release APK
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Cleanup Keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+      - name: Prepare Versioned APK and Checksums
+        id: prep
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          else
+            VER_NAME=$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n1 | cut -d'"' -f2)
+            VERSION="v${VER_NAME}"
+          fi
+          APK_NAME="yandex-eda-mcp-${VERSION}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
+
+          CERT_SHA256=$(keytool -printcert -jarfile "$APK_NAME" | awk '/SHA256:/ {print $2; exit}')
+          EXPECTED_SHA256="14:B5:EE:CA:D1:38:C7:67:6C:4C:D9:7E:CE:1B:E7:0F:9D:CC:73:9F:00:4B:9B:E6:E1:E6:7E:AA:77:01:BC:CA"
+          echo "Certificate SHA-256: $CERT_SHA256"
+          if [ "$CERT_SHA256" != "$EXPECTED_SHA256" ]; then
+            echo "ERROR: Certificate fingerprint mismatch! Expected $EXPECTED_SHA256"
+            exit 1
+          fi
+
+          sha256sum "$APK_NAME" > "${APK_NAME}.sha256"
+          APK_SHA256=$(awk '{print $1}' "${APK_NAME}.sha256")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "apk_sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256=$CERT_SHA256" >> "$GITHUB_OUTPUT"
+          ls -lh "$APK_NAME" "${APK_NAME}.sha256"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: yandex-eda-mcp-apk
-          path: yandex-eda-mcp-debug.apk
+          name: yandex-eda-mcp-${{ steps.prep.outputs.version }}
+          path: |
+            ${{ steps.prep.outputs.apk_name }}
+            ${{ steps.prep.outputs.apk_name }}.sha256
           if-no-files-found: error
 
-      - name: Publish Release with APK
+      - name: Create Immutable GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="exp-latest"
-          gh release delete "$TAG" --yes 2>/dev/null || true
-          git tag -f "$TAG"
-          git push -f origin "$TAG"
-          gh release create "$TAG" yandex-eda-mcp-debug.apk \
-            --title "Yandex Еда MCP — экспериментальный APK" \
-            --notes "Автоматическая сборка экспериментального Android-приложения (WebView + синхронизация корзины через Яндекс ID + диагностика Intent/App Links)."
+          VERSION="${{ steps.prep.outputs.version }}"
+          APK_NAME="${{ steps.prep.outputs.apk_name }}"
+          APK_SHA256="${{ steps.prep.outputs.apk_sha256 }}"
+          CERT_SHA256="${{ steps.prep.outputs.cert_sha256 }}"
+
+          NOTES=$(cat <<EOF
+          Экспериментальная сборка **Yandex Еда MCP ${VERSION}**.
+
+          ### Изменения
+          - Строгая фильтрация кнопок добавления внутри контейнера карточки товара (исключены «Корзина Перейти в корзину», навигация, /cart и /checkout).
+          - Отключена замена товара случайными результатами поиска (только 6 фиксированных ID Пятёрочки).
+          - Добавлена проверка адреса доставки («Укажите адрес» останавливает сценарий и открывает ручной выбор).
+          - Проверка фактической корзины (сначала через панель корзины магазина, затем /cart) с чётким разделением: позиции прочитаны / пусто / нечитаемо.
+          - Кнопка «Копировать журнал» и расширенная структурированная диагностика.
+          - Постоянная release-подпись APK.
+
+          ### Контрольные суммы
+          - **APK SHA-256:** \`${APK_SHA256}\`
+          - **Отпечаток сертификата (SHA-256):** \`${CERT_SHA256}\`
+          EOF
+          )
+
+          gh release create "$VERSION" "$APK_NAME" "${APK_NAME}.sha256" \
+            --title "Yandex Еда MCP ${VERSION}" \
+            --notes "$NOTES"

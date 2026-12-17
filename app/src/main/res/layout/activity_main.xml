@@ -4,7 +4,7 @@
     android:layout_height="match_parent"
     android:background="#F5F5F5">
 
-    <!-- Слой 0: WebView всегда имеет реальные размеры, чтобы SPA/DOM работали в скрытом режиме -->
+    <!-- Слой 0: WebView сохраняет реальные размеры для корректной работы SPA в скрытом режиме -->
     <LinearLayout
         android:id="@+id/webViewLayer"
         android:layout_width="match_parent"
@@ -26,7 +26,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Войдите в Яндекс ID и выберите адрес"
+                android:text="Войдите в Яндекс ID и выберите адрес доставки"
                 android:textColor="#FFFFFF"
                 android:textSize="12sp" />
 
@@ -49,7 +49,7 @@
             android:layout_weight="1" />
     </LinearLayout>
 
-    <!-- Слой 1: Основной минимальный интерфейс (перекрывает WebView, когда тот скрыт) -->
+    <!-- Слой 1: Минимальный основной интерфейс -->
     <LinearLayout
         android:id="@+id/mainPanel"
         android:layout_width="match_parent"
@@ -94,7 +94,7 @@
                 android:layout_weight="1"
                 android:text="@string/btn_diagnostics"
                 android:textAllCaps="false"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textColor="#FFFFFF"
                 android:backgroundTint="#333333" />
 
@@ -103,12 +103,24 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="6dp"
                 android:text="@string/btn_reauth"
                 android:textAllCaps="false"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textColor="#FFFFFF"
                 android:backgroundTint="#555555" />
+
+            <Button
+                android:id="@+id/btnCopyLog"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:text="@string/btn_copy_log"
+                android:textAllCaps="false"
+                android:textSize="11sp"
+                android:textColor="#FFFFFF"
+                android:backgroundTint="#1E6B52" />
         </LinearLayout>
 
         <ScrollView

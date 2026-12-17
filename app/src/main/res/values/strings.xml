@@ -3,5 +3,6 @@
     <string name="btn_transfer">Перенести корзину в Яндекс Еду</string>
     <string name="btn_diagnostics">Диагностика</string>
     <string name="btn_reauth">Повторная авторизация</string>
+    <string name="btn_copy_log">Копировать журнал</string>
     <string name="btn_auth_done">Проверить вход и скрыть</string>
 </resources>
