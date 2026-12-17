@@ -67,7 +67,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
 
           CERT_SHA256=$(keytool -printcert -jarfile "$APK_NAME" | awk '/SHA256:/ {print $2; exit}')
-          EXPECTED_SHA256="14:B5:EE:CA:D1:38:C7:67:6C:4C:D9:7E:CE:1B:E7:0F:9D:CC:73:9F:00:4B:9B:E6:E1:E6:7E:AA:77:01:BC:CA"
+          EXPECTED_SHA256="9C:FE:60:DF:C8:61:CC:A9:4E:FE:57:9C:24:30:4C:AD:43:93:51:E3:C8:31:5B:EA:FD:8E:D4:91:D3:1F:2D:3D"
           echo "Certificate SHA-256: $CERT_SHA256"
           if [ "$CERT_SHA256" != "$EXPECTED_SHA256" ]; then
             echo "ERROR: Certificate fingerprint mismatch! Expected $EXPECTED_SHA256"
