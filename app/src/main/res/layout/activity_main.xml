@@ -1,55 +1,127 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
     android:background="#F5F5F5">
 
+    <!-- Слой 0: WebView всегда имеет реальные размеры, чтобы SPA/DOM работали в скрытом режиме -->
     <LinearLayout
+        android:id="@+id/webViewLayer"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
         android:orientation="vertical"
-        android:padding="8dp"
-        android:background="#FFFFFF"
-        android:elevation="2dp">
+        android:background="#FFFFFF">
+
+        <LinearLayout
+            android:id="@+id/authTopBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:padding="8dp"
+            android:background="#212121">
+
+            <TextView
+                android:id="@+id/txtWebOverlayHint"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Войдите в Яндекс ID и выберите адрес"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnAuthDone"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="@string/btn_auth_done"
+                android:textAllCaps="false"
+                android:textSize="12sp"
+                android:textColor="#1A1A1A"
+                android:backgroundTint="#FCE000" />
+        </LinearLayout>
+
+        <WebView
+            android:id="@+id/webView"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+    </LinearLayout>
+
+    <!-- Слой 1: Основной минимальный интерфейс (перекрывает WebView, когда тот скрыт) -->
+    <LinearLayout
+        android:id="@+id/mainPanel"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="12dp"
+        android:background="#F5F5F5"
+        android:clickable="true"
+        android:focusable="true">
+
+        <TextView
+            android:id="@+id/txtAuthStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="10dp"
+            android:background="#FFFFFF"
+            android:text="Статус авторизации: проверка сессии..."
+            android:textColor="#1A1A1A"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnTransfer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="@string/btn_transfer"
+            android:textAllCaps="false"
+            android:textColor="#1A1A1A"
+            android:backgroundTint="#FCE000" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
             android:orientation="horizontal">
 
             <Button
-                android:id="@+id/btnTransfer"
+                android:id="@+id/btnDiagnostics"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="@string/btn_transfer"
-                android:textAllCaps="false"
-                android:textColor="#1A1A1A"
-                android:backgroundTint="#FCE000" />
-
-            <Button
-                android:id="@+id/btnDiagnostics"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
                 android:text="@string/btn_diagnostics"
                 android:textAllCaps="false"
                 android:textSize="12sp"
                 android:textColor="#FFFFFF"
                 android:backgroundTint="#333333" />
+
+            <Button
+                android:id="@+id/btnReauth"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:text="@string/btn_reauth"
+                android:textAllCaps="false"
+                android:textSize="12sp"
+                android:textColor="#FFFFFF"
+                android:backgroundTint="#555555" />
         </LinearLayout>
 
         <ScrollView
             android:id="@+id/logScroll"
             android:layout_width="match_parent"
-            android:layout_height="150dp"
-            android:layout_marginTop="6dp"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="10dp"
             android:background="#121212"
-            android:padding="6dp">
+            android:padding="8dp">
 
             <TextView
-                android:id="@+id/txtDiagnostics"
+                android:id="@+id/txtLog"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
@@ -58,10 +130,4 @@
                 android:textIsSelectable="true" />
         </ScrollView>
     </LinearLayout>
-
-    <WebView
-        android:id="@+id/webView"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1" />
-</LinearLayout>
+</FrameLayout>
