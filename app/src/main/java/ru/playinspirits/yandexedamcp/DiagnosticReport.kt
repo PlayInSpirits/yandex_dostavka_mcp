@@ -57,8 +57,8 @@ data class BenchmarkReport(
 object DiagnosticReportBuilder {
 
     private val secretPatterns = listOf(
-        Regex("""(?i)(cookie|set-cookie|authorization|x-csrf-token|x-yandex-?[\w-]*)\s*[:=]\s*[^\s;,\n]+"""),
         Regex("""(?i)\b(bearer)\s+[A-Za-z0-9._\-+/=]+"""),
+        Regex("""(?i)(cookie|set-cookie|authorization|x-csrf-token|x-yandex-?[\w-]*)\s*[:=]\s*[^\n;]+"""),
         Regex("""(?i)\b(token|password|passwd|secret|session_id|sessionid|yandexuid|Session_id)\s*[:=]\s*[^\s&;,\n"']+"""),
         Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"""),
         Regex("""\+?\d[\d\s\-()]{8,}\d""")
