@@ -54,4 +54,7 @@ object ProductCatalog {
             matchKeywords = listOf("вода", "святой источник")
         )
     )
+
+    // Один реальный товар с подтверждённым ID для многовариантного диагностического стенда.
+    val BENCHMARK_ITEM: ProductItem = items[1]
 }

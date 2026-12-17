@@ -2,6 +2,114 @@ package ru.playinspirits.yandexedamcp
 
 object DomScriptBuilder {
 
+    fun installPassiveNetworkObserverScript(): String = """
+        (function() {
+          try {
+            if (window.__mcpNetInstalled) return JSON.stringify({ installed: true, reused: true });
+            window.__mcpNetInstalled = true;
+            window.__mcpNetLog = [];
+
+            function interestingPath(rawUrl) {
+              var s = String(rawUrl || '').split('?')[0];
+              return /cart|menu|catalog|item|product|retail|address/i.test(s);
+            }
+
+            function safePath(rawUrl) {
+              try {
+                var u = new URL(String(rawUrl || ''), location.origin);
+                return u.pathname;
+              } catch (e) {
+                return String(rawUrl || '').split('?')[0].slice(0, 120);
+              }
+            }
+
+            function pushEvent(ev) {
+              if (!window.__mcpNetLog) window.__mcpNetLog = [];
+              if (window.__mcpNetLog.length < 40) window.__mcpNetLog.push(ev);
+            }
+
+            var origFetch = window.fetch;
+            if (typeof origFetch === 'function') {
+              window.fetch = function(input, init) {
+                var url = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
+                var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+                var track = interestingPath(url);
+                var p = safePath(url);
+                return origFetch.apply(this, arguments).then(function(resp) {
+                  if (track) {
+                    var status = resp ? resp.status : null;
+                    try {
+                      resp.clone().json().then(function(data) {
+                        var keys = (data && typeof data === 'object' && !Array.isArray(data)) ? Object.keys(data).slice(0, 12) : [];
+                        pushEvent({ tsMs: Date.now(), method: method, path: p, status: status, observable: true, responseTopKeys: keys, error: null });
+                      }).catch(function() {
+                        pushEvent({ tsMs: Date.now(), method: method, path: p, status: status, observable: true, responseTopKeys: [], error: null });
+                      });
+                    } catch (e) {
+                      pushEvent({ tsMs: Date.now(), method: method, path: p, status: status, observable: true, responseTopKeys: [], error: null });
+                    }
+                  }
+                  return resp;
+                }).catch(function(err) {
+                  if (track) {
+                    pushEvent({ tsMs: Date.now(), method: method, path: p, status: null, observable: true, responseTopKeys: [], error: String(err).slice(0, 120) });
+                  }
+                  throw err;
+                });
+              };
+            }
+
+            var origOpen = XMLHttpRequest.prototype.open;
+            var origSend = XMLHttpRequest.prototype.send;
+            XMLHttpRequest.prototype.open = function(method, url) {
+              this.__mcpMethod = String(method || 'GET').toUpperCase();
+              this.__mcpUrl = String(url || '');
+              return origOpen.apply(this, arguments);
+            };
+            XMLHttpRequest.prototype.send = function() {
+              var xhr = this;
+              var url = xhr.__mcpUrl || '';
+              if (interestingPath(url)) {
+                xhr.addEventListener('loadend', function() {
+                  var keys = [];
+                  try {
+                    if (xhr.responseText && xhr.responseText[0] === '{') {
+                      keys = Object.keys(JSON.parse(xhr.responseText)).slice(0, 12);
+                    }
+                  } catch (e) {}
+                  pushEvent({
+                    tsMs: Date.now(),
+                    method: xhr.__mcpMethod || 'GET',
+                    path: safePath(url),
+                    status: xhr.status || null,
+                    observable: true,
+                    responseTopKeys: keys,
+                    error: null
+                  });
+                });
+              }
+              return origSend.apply(this, arguments);
+            };
+
+            return JSON.stringify({ installed: true, reused: false });
+          } catch (e) {
+            return JSON.stringify({ installed: false, error: String(e) });
+          }
+        })();
+    """.trimIndent()
+
+    fun drainPassiveNetworkObserverScript(): String = """
+        (function() {
+          try {
+            var items = Array.isArray(window.__mcpNetLog) ? window.__mcpNetLog.slice() : [];
+            window.__mcpNetLog = [];
+            return JSON.stringify({ events: items });
+          } catch (e) {
+            return JSON.stringify({ events: [], error: String(e) });
+          }
+        })();
+    """.trimIndent()
+
     fun sessionAndAddressCheckScript(): String = """
         (function() {
           try {
@@ -51,12 +159,14 @@ object DomScriptBuilder {
         })();
     """.trimIndent()
 
-    fun productCardActionScript(expectedProductId: String): String {
+    fun productCardActionScript(expectedProductId: String, usePointerEvents: Boolean = false): String {
         val safeId = expectedProductId.replace("'", "")
+        val dispatchMode = if (usePointerEvents) "true" else "false"
         return """
             (function() {
               try {
                 var expectedId = '$safeId';
+                var usePointer = $dispatchMode;
                 var href = String(location.href || '');
                 var bodyText = (document.body && document.body.innerText) ? document.body.innerText : '';
 
@@ -102,7 +212,6 @@ object DomScriptBuilder {
                   return JSON.stringify({ state: 'NOT_FOUND', productId: expectedId, url: href, addressText: addrText });
                 }
 
-                // Определяем контейнер конкретной карточки товара (исключая глобальный header/nav/footer)
                 var cardRoot =
                   document.querySelector('[data-testid="product-full-card"]') ||
                   document.querySelector('[data-testid="desktop-popup"]') ||
@@ -133,7 +242,6 @@ object DomScriptBuilder {
                   });
                 }
 
-                // Проверка, не добавлен ли уже этот конкретный товар (счётчик только внутри cardRoot)
                 var decEl = cardRoot.querySelector(
                   '[data-testid="amount-select-decrement"], [data-testid*="decrement"], button[aria-label*="Уменьшить" i], button[aria-label*="Убрать" i]'
                 );
@@ -149,7 +257,6 @@ object DomScriptBuilder {
                   });
                 }
 
-                // Строгий фильтр кнопок: исключаем header, nav, /cart, /checkout и "Перейти в корзину"
                 var forbiddenRe = /(перейти\s+в\s+корзину|корзина|оформить|оплат|заказать|перейти\s+к\s+оплате|подтвердить|войти|укажите\s+адрес|куда\s+доставить|удалить|уменьшить|убрать|каталог|поиск)/i;
                 var allowTextRe = /^(добавить(\s+[\d\s.,]+₽)?|в\s+корзину(\s+[\d\s.,]+₽)?|\+\s*[\d\s.,]+₽)$/i;
                 var preferredIds = ['product-full-card-add-to-cart', 'add-to-cart'];
@@ -195,17 +302,60 @@ object DomScriptBuilder {
                 }
 
                 chosen.scrollIntoView({ block: 'center' });
-                chosen.click();
+                if (usePointer) {
+                  var rect = chosen.getBoundingClientRect();
+                  var cx = rect.left + rect.width / 2;
+                  var cy = rect.top + rect.height / 2;
+                  ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function(type) {
+                    var Ev = (type.indexOf('pointer') === 0 && typeof PointerEvent === 'function') ? PointerEvent : MouseEvent;
+                    chosen.dispatchEvent(new Ev(type, { bubbles: true, cancelable: true, clientX: cx, clientY: cy }));
+                  });
+                } else {
+                  chosen.click();
+                }
+
                 return JSON.stringify({
                   state: 'CLICKED',
                   productId: expectedId,
                   cardTitle: cardTitle,
                   matchedElement: chosenInfo,
+                  dispatchMode: usePointer ? 'pointer+mouse' : 'click',
                   addressText: addrText,
                   url: href
                 });
               } catch (e) {
                 return JSON.stringify({ state: 'ERROR', productId: expectedId, detail: String(e) });
+              }
+            })();
+        """.trimIndent()
+    }
+
+    fun storeCatalogCardInspectScript(expectedProductId: String): String {
+        val safeId = expectedProductId.replace("'", "")
+        return """
+            (function() {
+              try {
+                var expectedId = '$safeId';
+                var href = String(location.href || '');
+                var bodyText = (document.body && document.body.innerText) ? document.body.innerText : '';
+                if (/укажите\s+адрес|куда\s+доставить/i.test(bodyText.slice(0, 600))) {
+                  return JSON.stringify({ state: 'ADDRESS_REQUIRED', url: href });
+                }
+                var link = document.querySelector('a[href*="' + expectedId + '"]');
+                if (!link) {
+                  return JSON.stringify({ state: 'PRODUCT_CARD_NOT_IN_VIEWPORT', url: href });
+                }
+                var card = link.closest('[data-testid*="product"], article, li') || link.parentElement;
+                var btn = card ? card.querySelector('button') : null;
+                var btnText = btn ? (btn.innerText || btn.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim() : '';
+                if (btn && !/корзин|оформить|удалить|уменьшить|убрать/i.test(btnText) && /(добавить|\+)/i.test(btnText)) {
+                  btn.scrollIntoView({ block: 'center' });
+                  btn.click();
+                  return JSON.stringify({ state: 'CLICKED_IN_STORE', url: href, matchedElement: btnText.slice(0, 40) });
+                }
+                return JSON.stringify({ state: 'NO_VALID_BUTTON_IN_STORE_CARD', url: href, btnText: btnText.slice(0, 40) });
+              } catch (e) {
+                return JSON.stringify({ state: 'ERROR', detail: String(e) });
               }
             })();
         """.trimIndent()
@@ -253,7 +403,6 @@ object DomScriptBuilder {
             }
 
             var itemNodes = Array.from(document.querySelectorAll('[data-testid="cart-item"], [data-testid*="cart-item"]'));
-            // Оставляем только верхние контейнеры позиций, а не вложенные узлы
             var rows = itemNodes.filter(function(node) {
               return !node.parentElement || !node.parentElement.closest('[data-testid="cart-item"]');
             });

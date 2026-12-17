@@ -66,7 +66,13 @@ jobs:
           APK_NAME="yandex-eda-mcp-${VERSION}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
 
-          CERT_SHA256=$(keytool -printcert -jarfile "$APK_NAME" | awk '/SHA256:/ {print $2; exit}')
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "ERROR: apksigner not found in $ANDROID_HOME/build-tools"
+            exit 1
+          fi
+          RAW_HEX=$("$APKSIGNER" verify --print-certs "$APK_NAME" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF; exit}' | tr '[:lower:]' '[:upper:]')
+          CERT_SHA256=$(echo "$RAW_HEX" | sed 's/../&:/g; s/:$//')
           EXPECTED_SHA256="9C:FE:60:DF:C8:61:CC:A9:4E:FE:57:9C:24:30:4C:AD:43:93:51:E3:C8:31:5B:EA:FD:8E:D4:91:D3:1F:2D:3D"
           echo "Certificate SHA-256: $CERT_SHA256"
           if [ "$CERT_SHA256" != "$EXPECTED_SHA256" ]; then
