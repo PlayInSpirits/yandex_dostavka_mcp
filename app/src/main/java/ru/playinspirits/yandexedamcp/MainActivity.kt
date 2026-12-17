@@ -890,8 +890,9 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 "CLICKED" -> {
+                    val matchedElem = json?.optString("matchedElement").orEmpty()
                     suiteCurrentJs.add(json.toString())
-                    suiteCurrentDom.add(json.optString("matchedElement"))
+                    suiteCurrentDom.add(matchedElem)
                     schedule(1500L) {
                         drainSuiteNetworkEvents {
                             val before = suiteLastKnownCart
@@ -902,7 +903,7 @@ class MainActivity : AppCompatActivity() {
                                 val cause = when {
                                     added -> "Товар фактически подтверждён в корзине после действия."
                                     after.state == "UNREADABLE" -> "Клик выполнен, но корзину не удалось прочитать (${after.note})."
-                                    else -> "Клик выполнен (${json.optString("matchedElement")}), но товар в корзине не появился."
+                                    else -> "Клик выполнен ($matchedElem), но товар в корзине не появился."
                                 }
                                 finishCurrentSuiteStep(if (added) "SUCCESS" else "FAILED", before, after, cause)
                                 onStepDone()
