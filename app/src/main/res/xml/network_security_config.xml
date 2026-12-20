@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Allow local LAN IPv4 addresses (RFC1918 / 10.0.2.2); GroceryGatewayClient enforces
+         strict HTTPS for all non-private/public hosts (including future VPS). -->
+    <base-config cleartextTrafficPermitted="true" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">yandex.ru</domain>
+        <domain includeSubdomains="true">yandex.net</domain>
+    </domain-config>
+</network-security-config>

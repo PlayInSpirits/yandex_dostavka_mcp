@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="18dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Адрес шлюза GroceryAI (LAN или будущий VPS HTTPS)"
+            android:textColor="#374151"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/editGatewayUrl"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="https://192.168.1.10:8765"
+            android:inputType="textUri"
+            android:minHeight="48dp"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Bearer-токен доступа"
+            android:textColor="#374151"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/editGatewayToken"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Токен из gateway_ctl.py pairing"
+            android:inputType="textVisiblePassword"
+            android:minHeight="48dp"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="SHA-256 пин TLS-сертификата (для LAN HTTPS; пусто для VPS)"
+            android:textColor="#374151"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/editGatewayTlsPin"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="64 hex-символа из gateway_ctl.py pairing"
+            android:inputType="textNoSuggestions"
+            android:minHeight="48dp"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="@string/label_ai_provider"
+            android:textColor="#374151"
+            android:textSize="13sp" />
+
+        <RadioGroup
+            android:id="@+id/radioGroupAiProvider"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="vertical">
+
+            <RadioButton
+                android:id="@+id/radioProviderGemini"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:checked="true"
+                android:minHeight="40dp"
+                android:text="@string/provider_gemini"
+                android:textColor="#111827"
+                android:textSize="14sp" />
+
+            <RadioButton
+                android:id="@+id/radioProviderLocal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="40dp"
+                android:text="@string/provider_local"
+                android:textColor="#111827"
+                android:textSize="14sp" />
+        </RadioGroup>
+
+        <Button
+            android:id="@+id/btnDialogTestConnection"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:backgroundTint="#FCE000"
+            android:text="Проверить подключение"
+            android:textAllCaps="false"
+            android:textColor="#111827"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/txtDialogConnectionStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:textColor="#4B5563"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btnDialogReauth"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="12dp"
+            android:text="Войти в Яндекс Еду / выбрать адрес"
+            android:textAllCaps="false" />
+
+        <Button
+            android:id="@+id/btnDialogClearChat"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="4dp"
+            android:text="Очистить диалог"
+            android:textAllCaps="false"
+            android:textColor="#B91C1C" />
+
+        <Button
+            android:id="@+id/btnDialogCopyLogs"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="4dp"
+            android:text="Скопировать журнал переноса"
+            android:textAllCaps="false" />
+    </LinearLayout>
+</ScrollView>

@@ -2,24 +2,25 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F5F5F5">
+    android:background="#FFFFFF">
 
-    <!-- Слой 0: WebView сохраняет реальные размеры для корректной работы SPA в скрытом режиме -->
+    <!-- WebView container for CartTransferEngine (INVISIBLE keeps width/height > 0 without intercepting touches) -->
     <LinearLayout
-        android:id="@+id/webViewLayer"
+        android:id="@+id/webOverlayPanel"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:background="#FFFFFF">
+        android:background="#FFFFFF"
+        android:visibility="invisible">
 
         <LinearLayout
-            android:id="@+id/authTopBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:padding="8dp"
-            android:background="#212121">
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="8dp"
+            android:background="#111827">
 
             <TextView
                 android:id="@+id/txtWebOverlayHint"
@@ -28,18 +29,15 @@
                 android:layout_weight="1"
                 android:text="Войдите в Яндекс ID и выберите адрес доставки"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp" />
+                android:textSize="13sp" />
 
             <Button
                 android:id="@+id/btnAuthDone"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="@string/btn_auth_done"
+                android:text="Готово"
                 android:textAllCaps="false"
-                android:textSize="12sp"
-                android:textColor="#1A1A1A"
-                android:backgroundTint="#FCE000" />
+                android:textSize="12sp" />
         </LinearLayout>
 
         <WebView
@@ -49,129 +47,151 @@
             android:layout_weight="1" />
     </LinearLayout>
 
-    <!-- Слой 1: Минимальный основной интерфейс -->
+    <!-- Unified ChatGPT-style main screen -->
     <LinearLayout
         android:id="@+id/mainPanel"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:padding="12dp"
-        android:background="#F5F5F5"
+        android:background="#FFFFFF"
         android:clickable="true"
         android:focusable="true">
 
-        <TextView
-            android:id="@+id/txtAuthStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:padding="10dp"
-            android:background="#FFFFFF"
-            android:text="Статус авторизации: проверка сессии..."
-            android:textColor="#1A1A1A"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
+        <!-- Compact top bar -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp"
+            android:background="#FFFFFF">
 
-            <Button
-                android:id="@+id/btnTransfer"
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="@string/btn_transfer"
-                android:textAllCaps="false"
-                android:textSize="12sp"
-                android:textColor="#1A1A1A"
-                android:backgroundTint="#FCE000" />
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="GroceryAI"
+                    android:textColor="#111827"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/txtStatusSubtitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Проверка подключения..."
+                    android:textColor="#6B7280"
+                    android:textSize="12sp" />
+            </LinearLayout>
 
             <Button
-                android:id="@+id/btnRunSuite"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginStart="6dp"
-                android:text="@string/btn_run_suite"
+                android:id="@+id/btnSettings"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:paddingHorizontal="12dp"
+                android:text="⚙ Настройки"
                 android:textAllCaps="false"
-                android:textSize="12sp"
-                android:textColor="#FFFFFF"
-                android:backgroundTint="#1565C0" />
+                android:textColor="#374151"
+                android:textSize="13sp" />
         </LinearLayout>
 
-        <LinearLayout
+        <View
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="horizontal">
+            android:layout_height="1dp"
+            android:background="#E5E7EB" />
 
-            <Button
-                android:id="@+id/btnDiagnostics"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/btn_diagnostics"
-                android:textAllCaps="false"
-                android:textSize="10sp"
-                android:textColor="#FFFFFF"
-                android:backgroundTint="#333333" />
-
-            <Button
-                android:id="@+id/btnReauth"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginStart="4dp"
-                android:text="@string/btn_reauth"
-                android:textAllCaps="false"
-                android:textSize="10sp"
-                android:textColor="#FFFFFF"
-                android:backgroundTint="#555555" />
-
-            <Button
-                android:id="@+id/btnCopyLog"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginStart="4dp"
-                android:text="@string/btn_copy_log"
-                android:textAllCaps="false"
-                android:textSize="10sp"
-                android:textColor="#FFFFFF"
-                android:backgroundTint="#1E6B52" />
-
-            <Button
-                android:id="@+id/btnExportJson"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginStart="4dp"
-                android:text="@string/btn_export_json"
-                android:textAllCaps="false"
-                android:textSize="10sp"
-                android:textColor="#FFFFFF"
-                android:backgroundTint="#4A148C" />
-        </LinearLayout>
-
-        <ScrollView
-            android:id="@+id/logScroll"
+        <!-- Chat history -->
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/recyclerChat"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:layout_marginTop="8dp"
-            android:background="#121212"
-            android:padding="8dp">
+            android:clipToPadding="false"
+            android:paddingHorizontal="12dp"
+            android:paddingTop="12dp"
+            android:paddingBottom="12dp" />
 
-            <TextView
-                android:id="@+id/txtLog"
-                android:layout_width="match_parent"
+        <!-- Live voice dictation status banner (shown only while listening/loading model) -->
+        <TextView
+            android:id="@+id/txtVoiceStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#FEF3C7"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="6dp"
+            android:textColor="#92400E"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <!-- Bottom ChatGPT-style composer -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="bottom"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="10dp"
+            android:background="#FFFFFF">
+
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:fontFamily="monospace"
-                android:textColor="#E0E0E0"
-                android:textSize="11sp"
-                android:textIsSelectable="true" />
-        </ScrollView>
+                android:layout_weight="1"
+                android:background="@drawable/bg_composer"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="4dp">
+
+                <EditText
+                    android:id="@+id/editMessage"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="@android:color/transparent"
+                    android:hint="Что подобрать из продуктов?"
+                    android:inputType="textCapSentences|textMultiLine"
+                    android:maxLines="5"
+                    android:minHeight="40dp"
+                    android:paddingVertical="8dp"
+                    android:textColor="#111827"
+                    android:textColorHint="#9CA3AF"
+                    android:textSize="15sp" />
+
+                <Button
+                    android:id="@+id/btnMic"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:minWidth="42dp"
+                    android:padding="0dp"
+                    android:text="🎤"
+                    android:textSize="18sp"
+                    android:contentDescription="Голосовой ввод" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/btnSend"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:backgroundTint="#111827"
+                android:minWidth="48dp"
+                android:padding="0dp"
+                android:text="↑"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:contentDescription="Отправить сообщение" />
+        </LinearLayout>
     </LinearLayout>
 </FrameLayout>

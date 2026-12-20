@@ -1,0 +1,341 @@
+package ru.playinspirits.yandexedamcp.chat
+
+import org.json.JSONArray
+import org.json.JSONObject
+import ru.playinspirits.yandexedamcp.transfer.TransferCartItem
+
+enum class AiProvider(val wireValue: String, val displayLabel: String) {
+    GEMINI("gemini", "Google Gemini API"),
+    LOCAL("local", "Локальная LLM (ПК)");
+
+    companion object {
+        fun fromWire(raw: String?): AiProvider {
+            val clean = raw?.trim()?.lowercase()
+            return values().firstOrNull { it.wireValue == clean } ?: GEMINI
+        }
+    }
+}
+
+enum class TransferStatus(val wireValue: String) {
+    NONE("NONE"),
+    PARTIAL("PARTIAL"),
+    FULL_CONFIRMED("FULL_CONFIRMED");
+
+    companion object {
+        fun fromWire(raw: String?): TransferStatus {
+            val clean = raw?.trim()?.uppercase()
+            return values().firstOrNull { it.wireValue == clean } ?: NONE
+        }
+    }
+}
+
+data class HistoryTurn(
+    val role: String,
+    val text: String
+)
+
+internal fun JSONObject.optCleanString(key: String): String? {
+    if (isNull(key)) return null
+    val raw = optString(key, "").trim()
+    return if (raw.isEmpty() || raw.equals("null", ignoreCase = true)) null else raw
+}
+
+data class GatewayConfig(
+    val baseUrl: String,
+    val bearerToken: String,
+    val tlsPinSha256: String = "",
+    val aiProvider: AiProvider = AiProvider.GEMINI
+) {
+    val isConfigured: Boolean
+        get() = baseUrl.isNotBlank() && bearerToken.isNotBlank()
+}
+
+data class DraftItem(
+    val id: String = "",
+    val offerId: String = "",
+    val name: String = "",
+    val query: String = "",
+    val quantity: Int = 1,
+    val store: String = "",
+    val storePoint: String = "",
+    val unitPriceKop: Int? = null,
+    val amount: Int? = null,
+    val unit: String = "pcs"
+) {
+    fun toJson(): JSONObject {
+        val obj = JSONObject()
+        if (id.isNotBlank()) {
+            obj.put("id", id)
+            obj.put("product_id", id)
+        }
+        if (offerId.isNotBlank()) obj.put("offer_id", offerId)
+        if (name.isNotBlank()) {
+            obj.put("name", name)
+            obj.put("label", name)
+        }
+        if (query.isNotBlank()) obj.put("query", query)
+        obj.put("quantity", quantity.coerceAtLeast(1))
+        obj.put("packs", quantity.coerceAtLeast(1))
+        if (store.isNotBlank()) obj.put("store", store)
+        if (storePoint.isNotBlank()) obj.put("store_point", storePoint)
+        if (unitPriceKop != null) obj.put("unit_price_kop", unitPriceKop)
+        if (amount != null) obj.put("amount", amount)
+        if (unit.isNotBlank()) obj.put("unit", unit)
+        return obj
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): DraftItem {
+            val qty = when {
+                !obj.isNull("packs") && obj.has("packs") -> obj.optInt("packs", 1)
+                !obj.isNull("quantity") && obj.has("quantity") -> obj.optInt("quantity", 1)
+                else -> 1
+            }.coerceAtLeast(1)
+            val resolvedId = obj.optCleanString("product_id") ?: obj.optCleanString("id") ?: ""
+            return DraftItem(
+                id = resolvedId,
+                offerId = obj.optCleanString("offer_id") ?: resolvedId,
+                name = obj.optCleanString("name") ?: obj.optCleanString("label") ?: obj.optCleanString("title") ?: "",
+                query = obj.optCleanString("query") ?: "",
+                quantity = qty,
+                store = obj.optCleanString("store") ?: "",
+                storePoint = obj.optCleanString("store_point") ?: "",
+                unitPriceKop = if (!obj.has("unit_price_kop") || obj.isNull("unit_price_kop")) null else obj.optInt("unit_price_kop"),
+                amount = if (!obj.has("amount") || obj.isNull("amount")) null else obj.optInt("amount"),
+                unit = obj.optCleanString("unit") ?: "pcs"
+            )
+        }
+
+        fun fromProductCard(card: ChatProductCard): DraftItem {
+            return DraftItem(
+                id = card.id,
+                offerId = card.offerId,
+                name = card.name,
+                quantity = card.packs.coerceAtLeast(1),
+                store = card.store,
+                storePoint = card.storePoint,
+                unitPriceKop = card.unitPriceKop,
+                amount = card.amount,
+                unit = card.unit
+            )
+        }
+    }
+}
+
+data class ChatProductCard(
+    val id: String,
+    val offerId: String,
+    val name: String,
+    val store: String,
+    val storePoint: String,
+    val unitPriceKop: Int,
+    var packs: Int,
+    val amount: Int?,
+    val unit: String,
+    val imageUrl: String?,
+    val productUrl: String?,
+    val promoCondition: String?
+) {
+    val lineTotalKop: Int
+        get() = unitPriceKop * packs
+
+    fun formattedWeight(): String {
+        val a = amount ?: return ""
+        return when (unit) {
+            "g" -> if (a >= 1000 && a % 100 == 0) "${a / 1000.0} кг".replace(".0 ", " ") else "$a г"
+            "ml" -> if (a >= 1000 && a % 100 == 0) "${a / 1000.0} л".replace(".0 ", " ") else "$a мл"
+            "pcs" -> "$a шт"
+            else -> "$a $unit"
+        }
+    }
+
+    fun toTransferItem(): TransferCartItem {
+        return TransferCartItem.fromGroceryOffer(
+            offerId = offerId,
+            title = name,
+            placeSlug = storePoint.ifBlank { "magnit_celevaya" },
+            storeName = store.ifBlank { "Магнит" },
+            productUrl = productUrl,
+            quantity = packs.coerceAtLeast(1)
+        )
+    }
+
+    fun toJson(): JSONObject {
+        return JSONObject()
+            .put("id", id)
+            .put("offer_id", offerId)
+            .put("name", name)
+            .put("store", store)
+            .put("store_point", storePoint)
+            .put("unit_price_kop", unitPriceKop)
+            .put("packs", packs.coerceAtLeast(1))
+            .put("amount", amount ?: JSONObject.NULL)
+            .put("unit", unit)
+            .put("image_url", imageUrl ?: JSONObject.NULL)
+            .put("product_url", productUrl ?: JSONObject.NULL)
+            .put("promo_condition", promoCondition ?: JSONObject.NULL)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): ChatProductCard {
+            return ChatProductCard(
+                id = obj.optString("id", ""),
+                offerId = obj.optString("offer_id", obj.optString("id", "")),
+                name = obj.optString("name", ""),
+                store = obj.optString("store", ""),
+                storePoint = obj.optString("store_point", ""),
+                unitPriceKop = obj.optInt("unit_price_kop", 0),
+                packs = obj.optInt("packs", 1).coerceAtLeast(1),
+                amount = if (!obj.has("amount") || obj.isNull("amount")) null else obj.optInt("amount"),
+                unit = obj.optString("unit", "pcs"),
+                imageUrl = obj.optCleanString("image_url"),
+                productUrl = obj.optCleanString("product_url"),
+                promoCondition = obj.optCleanString("promo_condition")
+            )
+        }
+    }
+}
+
+data class StoreBasket(
+    val store: String,
+    val isSplit: Boolean,
+    val placeSlug: String,
+    val deliveryKop: Int?,
+    val feesKop: Int?,
+    val budgetKop: Int?,
+    val unknownFields: List<String>,
+    val items: MutableList<ChatProductCard>
+) {
+    /** Dynamically calculated subtotal in exact integer kopecks whenever quantities change. */
+    fun dynamicSubtotalKop(): Int = items.sumOf { it.lineTotalKop }
+
+    /** Exact total only when delivery & fees are confirmed; null otherwise (never fabricated). */
+    fun dynamicConfirmedTotalKop(): Int? {
+        if (deliveryKop == null || feesKop == null) return null
+        return dynamicSubtotalKop() + deliveryKop + feesKop
+    }
+
+    fun dynamicRemainingBudgetKop(): Int? {
+        val b = budgetKop ?: return null
+        val known = dynamicConfirmedTotalKop() ?: dynamicSubtotalKop()
+        return b - known
+    }
+
+    fun toJson(): JSONObject {
+        val unkArr = JSONArray()
+        unknownFields.forEach { unkArr.put(it) }
+        val itemsArr = JSONArray()
+        items.forEach { itemsArr.put(it.toJson()) }
+        return JSONObject()
+            .put("store", store)
+            .put("is_split", isSplit)
+            .put("place_slug", placeSlug)
+            .put("delivery_kop", deliveryKop ?: JSONObject.NULL)
+            .put("fees_kop", feesKop ?: JSONObject.NULL)
+            .put("budget_kop", budgetKop ?: JSONObject.NULL)
+            .put("unknown_fields", unkArr)
+            .put("items", itemsArr)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): StoreBasket {
+            val itemsArr = obj.optJSONArray("items") ?: JSONArray()
+            val items = mutableListOf<ChatProductCard>()
+            for (i in 0 until itemsArr.length()) {
+                val itObj = itemsArr.optJSONObject(i) ?: continue
+                items.add(ChatProductCard.fromJson(itObj))
+            }
+            val unkArr = obj.optJSONArray("unknown_fields") ?: JSONArray()
+            val unk = mutableListOf<String>()
+            for (i in 0 until unkArr.length()) {
+                unk.add(unkArr.optString(i))
+            }
+            return StoreBasket(
+                store = obj.optString("store", ""),
+                isSplit = obj.optBoolean("is_split", false),
+                placeSlug = obj.optString("place_slug", ""),
+                deliveryKop = if (!obj.has("delivery_kop") || obj.isNull("delivery_kop")) null else obj.optInt("delivery_kop"),
+                feesKop = if (!obj.has("fees_kop") || obj.isNull("fees_kop")) null else obj.optInt("fees_kop"),
+                budgetKop = if (!obj.has("budget_kop") || obj.isNull("budget_kop")) null else obj.optInt("budget_kop"),
+                unknownFields = unk,
+                items = items
+            )
+        }
+    }
+}
+
+data class ChatMessage(
+    val id: String,
+    val isUser: Boolean,
+    val text: String,
+    val warnings: List<String> = emptyList(),
+    val baskets: List<StoreBasket> = emptyList(),
+    val products: List<ChatProductCard> = emptyList(),
+    var selectedBasketIndex: Int = 0,
+    val isLoading: Boolean = false
+) {
+    fun toJson(): JSONObject {
+        val warningsArr = JSONArray()
+        warnings.forEach { warningsArr.put(it) }
+        val basketsArr = JSONArray()
+        baskets.forEach { basketsArr.put(it.toJson()) }
+        val productsArr = JSONArray()
+        products.forEach { productsArr.put(it.toJson()) }
+        return JSONObject()
+            .put("id", id)
+            .put("is_user", isUser)
+            .put("text", text)
+            .put("warnings", warningsArr)
+            .put("baskets", basketsArr)
+            .put("products", productsArr)
+            .put("selected_basket_index", selectedBasketIndex)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): ChatMessage {
+            val warningsArr = obj.optJSONArray("warnings") ?: JSONArray()
+            val warnings = mutableListOf<String>()
+            for (i in 0 until warningsArr.length()) {
+                val w = warningsArr.optString(i, "")
+                if (w.isNotBlank()) warnings.add(w)
+            }
+            val basketsArr = obj.optJSONArray("baskets") ?: JSONArray()
+            val baskets = mutableListOf<StoreBasket>()
+            for (i in 0 until basketsArr.length()) {
+                basketsArr.optJSONObject(i)?.let { baskets.add(StoreBasket.fromJson(it)) }
+            }
+            val productsArr = obj.optJSONArray("products") ?: JSONArray()
+            val products = mutableListOf<ChatProductCard>()
+            for (i in 0 until productsArr.length()) {
+                productsArr.optJSONObject(i)?.let { products.add(ChatProductCard.fromJson(it)) }
+            }
+            val isUser = if (obj.has("is_user")) obj.optBoolean("is_user", false) else obj.optBoolean("isUser", false)
+            val selIdx = obj.optInt("selected_basket_index", 0)
+            val safeSelIdx = if (baskets.isNotEmpty()) selIdx.coerceIn(0, baskets.lastIndex) else 0
+            return ChatMessage(
+                id = obj.optCleanString("id") ?: java.util.UUID.randomUUID().toString(),
+                isUser = isUser,
+                text = obj.optString("text", ""),
+                warnings = warnings,
+                baskets = baskets,
+                products = products,
+                selectedBasketIndex = safeSelIdx,
+                isLoading = false
+            )
+        }
+    }
+}
+
+object MoneyFormatter {
+    fun formatKop(kop: Int): String {
+        val abs = kotlin.math.abs(kop)
+        val sign = if (kop < 0) "−" else ""
+        return if (abs % 100 == 0) {
+            "$sign${abs / 100} ₽"
+        } else {
+            val rub = abs / 100
+            val rem = abs % 100
+            "$sign$rub,${rem.toString().padStart(2, '0')} ₽"
+        }
+    }
+}

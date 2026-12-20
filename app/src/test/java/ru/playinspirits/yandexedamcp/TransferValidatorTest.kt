@@ -69,6 +69,19 @@ class TransferValidatorTest {
     }
 
     @Test
+    fun rejectsRecommendationMiniCardButton() {
+        val recCardBtn = ButtonCandidate(
+            text = "В корзину",
+            ariaLabel = "",
+            testId = "product-card-v2-counter-increase-btn",
+            href = "",
+            insideProductCard = true,
+            insideNavigation = false
+        )
+        assertFalse(TransferValidator.isValidAddButton(recCardBtn))
+    }
+
+    @Test
     fun acceptsValidProductCardAddButtons() {
         val byTestId = ButtonCandidate(
             text = "Добавить 89 ₽",
@@ -86,8 +99,17 @@ class TransferValidatorTest {
             insideProductCard = true,
             insideNavigation = false
         )
+        val byPriceBeforeText = ButtonCandidate(
+            text = "89 ₽ Добавить",
+            ariaLabel = "",
+            testId = "",
+            href = "",
+            insideProductCard = true,
+            insideNavigation = false
+        )
         assertTrue(TransferValidator.isValidAddButton(byTestId))
         assertTrue(TransferValidator.isValidAddButton(byText))
+        assertTrue(TransferValidator.isValidAddButton(byPriceBeforeText))
     }
 
     @Test

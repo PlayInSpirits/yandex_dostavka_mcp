@@ -21,6 +21,13 @@ class DiagnosticReportTest {
     }
 
     @Test
+    fun sanitizeTextPreservesProductUuidsAndAppVersions() {
+        val text = "id=4a70e515-c2ec-4931-9897-74dc01f15c11 v26.30.1 (123456)"
+        val clean = DiagnosticReportBuilder.sanitizeText(text)
+        assertEquals(text, clean)
+    }
+
+    @Test
     fun buildsValidMachineReadableJsonReport() {
         val report = BenchmarkReport(
             generatedAtIso = "2026-12-17T02:30:00Z",

@@ -1,5 +1,7 @@
 package ru.playinspirits.yandexedamcp
 
+import ru.playinspirits.yandexedamcp.transfer.TransferCartItem
+
 data class ButtonCandidate(
     val text: String,
     val ariaLabel: String,
@@ -15,8 +17,20 @@ data class CartLineItem(
     val quantity: Int
 )
 
+data class ActualCartTotals(
+    val delivery: String? = null,
+    val serviceFee: String? = null,
+    val total: String? = null
+) {
+    fun hasAny(): Boolean = !delivery.isNullOrBlank() || !serviceFee.isNullOrBlank() || !total.isNullOrBlank()
+}
+
 sealed class CartReadState {
-    data class ItemsRead(val items: List<CartLineItem>, val route: String) : CartReadState()
+    data class ItemsRead(
+        val items: List<CartLineItem>,
+        val route: String,
+        val actualTotals: ActualCartTotals? = null
+    ) : CartReadState()
     data class Empty(val route: String, val reason: String) : CartReadState()
     data class Unreadable(val route: String, val reason: String) : CartReadState()
 }
@@ -36,7 +50,7 @@ object TransferValidator {
     )
 
     private val allowedAddTextPattern = Regex(
-        """^(добавить(\s+[\d\s.,]+₽)?|в\s+корзину(\s+[\d\s.,]+₽)?|\+\s*[\d\s.,]+₽)$""",
+        """^(([\d\s.,]+₽\s*)?(добавить|в\s+корзину)(\s*[\d\s.,]+₽)?|\+(\s*[\d\s.,]+₽)?)$""",
         RegexOption.IGNORE_CASE
     )
 
@@ -53,7 +67,10 @@ object TransferValidator {
         if (hrefLower.contains("/cart") || hrefLower.contains("/checkout")) return false
 
         val testIdLower = candidate.testId.lowercase()
-        if (testIdLower.contains("cart-button") || testIdLower.contains("checkout")) return false
+        if (testIdLower.contains("cart-button") ||
+            testIdLower.contains("checkout") ||
+            testIdLower.contains("product-card-v2")
+        ) return false
 
         val combined = listOf(candidate.text, candidate.ariaLabel)
             .joinToString(" ")
@@ -123,10 +140,76 @@ object TransferValidator {
         }
     }
 
+    fun evaluateCartRequest(
+        targetItems: List<TransferCartItem>,
+        cartState: CartReadState
+    ): CartVerificationSummary {
+        val asProductItems = targetItems.map {
+            ProductItem(
+                id = it.productId,
+                title = it.title,
+                url = it.url,
+                matchKeywords = it.matchKeywords
+            )
+        }
+        return when (cartState) {
+            is CartReadState.Unreadable -> CartVerificationSummary(
+                matchedProducts = emptyMap(),
+                missingProducts = asProductItems,
+                canOpenOfficialApp = false,
+                reason = "Корзина не прочитана (${cartState.reason}). Официальное приложение не открывается."
+            )
+            is CartReadState.Empty -> CartVerificationSummary(
+                matchedProducts = emptyMap(),
+                missingProducts = asProductItems,
+                canOpenOfficialApp = false,
+                reason = "Корзина фактически пуста (${cartState.reason}). Официальное приложение не открывается."
+            )
+            is CartReadState.ItemsRead -> {
+                val matched = linkedMapOf<String, CartLineItem>()
+                val missing = mutableListOf<ProductItem>()
+                targetItems.forEachIndexed { idx, target ->
+                    val found = cartState.items.firstOrNull { line ->
+                        line.quantity >= target.quantity && matchesTransferItem(target, line)
+                    }
+                    if (found != null) {
+                        matched[target.productId] = found
+                    } else {
+                        missing.add(asProductItems[idx])
+                    }
+                }
+                val canOpen = matched.isNotEmpty()
+                val reason = if (canOpen) {
+                    "Подтверждено в корзине: ${matched.size} из ${targetItems.size} целевых товаров (всего позиций в корзине: ${cartState.items.size})."
+                } else {
+                    "В корзине нет совпадений с целевыми товарами (позиций в корзине: ${cartState.items.size}). Официальное приложение не открывается."
+                }
+                CartVerificationSummary(
+                    matchedProducts = matched,
+                    missingProducts = missing,
+                    canOpenOfficialApp = canOpen,
+                    reason = reason
+                )
+            }
+        }
+    }
+
+    private fun matchesTransferItem(target: TransferCartItem, line: CartLineItem): Boolean {
+        if (!line.productId.isNullOrBlank() && line.productId.equals(target.productId, ignoreCase = true)) {
+            return true
+        }
+        if (target.matchKeywords.isEmpty()) return false
+        val normalizedName = line.name.lowercase().replace('ё', 'е')
+        return target.matchKeywords.all { kw ->
+            normalizedName.contains(kw.lowercase().replace('ё', 'е'))
+        }
+    }
+
     private fun matchesProduct(target: ProductItem, line: CartLineItem): Boolean {
         if (!line.productId.isNullOrBlank() && line.productId.equals(target.id, ignoreCase = true)) {
             return true
         }
+        if (target.matchKeywords.isEmpty()) return false
         val normalizedName = line.name.lowercase().replace('ё', 'е')
         return target.matchKeywords.all { kw ->
             normalizedName.contains(kw.lowercase().replace('ё', 'е'))

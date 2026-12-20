@@ -44,6 +44,7 @@ data class BenchmarkReport(
     val androidSdkInt: Int,
     val androidRelease: String,
     val deviceModel: String,
+    val webViewDimensions: String = "unknown",
     val authState: String,
     val addressState: String,
     val storeName: String,
@@ -51,6 +52,7 @@ data class BenchmarkReport(
     val testedProductId: String,
     val testedProductTitle: String,
     val testedProductUrl: String,
+    val manualStepsRecorded: List<String> = emptyList(),
     val methods: List<MethodReport>
 )
 
@@ -61,7 +63,7 @@ object DiagnosticReportBuilder {
         Regex("""(?i)(cookie|set-cookie|authorization|x-csrf-token|x-yandex-?[\w-]*)\s*[:=]\s*[^\n;]+"""),
         Regex("""(?i)\b(token|password|passwd|secret|session_id|sessionid|yandexuid|Session_id)\s*[:=]\s*[^\s&;,\n"']+"""),
         Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"""),
-        Regex("""\+?\d[\d\s\-()]{8,}\d""")
+        Regex("""(?<![0-9a-fA-F-])(?:\+7|8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}(?![0-9a-fA-F-])""")
     )
 
     fun sanitizeText(raw: String): String {
@@ -103,7 +105,10 @@ object DiagnosticReportBuilder {
         env.put("androidSdkInt", report.androidSdkInt)
         env.put("androidRelease", report.androidRelease)
         env.put("deviceModel", report.deviceModel)
+        env.put("webViewDimensions", report.webViewDimensions)
         root.put("environment", env)
+
+        root.put("manualStepsRecorded", JSONArray(report.manualStepsRecorded.map { sanitizeText(it) }))
 
         root.put("authState", sanitizeText(report.authState))
         root.put("addressState", sanitizeText(report.addressState))

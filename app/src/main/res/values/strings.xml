@@ -1,10 +1,13 @@
 <resources>
     <string name="app_name">Yandex Еда MCP</string>
     <string name="btn_transfer">Перенести корзину в Яндекс Еду</string>
-    <string name="btn_run_suite">Проверить все способы</string>
+    <string name="btn_run_suite">Взять 6 живых товаров</string>
     <string name="btn_diagnostics">Диагностика</string>
     <string name="btn_reauth">Повторный вход</string>
     <string name="btn_copy_log">Копировать отчёт</string>
     <string name="btn_export_json">Экспорт JSON</string>
     <string name="btn_auth_done">Проверить вход и скрыть</string>
+    <string name="label_ai_provider">AI-провайдер (шлюз GroceryAI)</string>
+    <string name="provider_gemini">Google Gemini API</string>
+    <string name="provider_local">Локальная LLM (ПК)</string>
 </resources>
