@@ -209,18 +209,25 @@ class ChatAdapter(
                 }
                 for (option in group.options) {
                     val card = option.product
+                    val isSelected = panel.selected[group.id] == option.id
+                    val isEnabledChoice = panel.phase == ChoicePhase.CHOOSING
                     val row = LinearLayout(ctx).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                        setPadding(dp(8), dp(6), dp(8), dp(6))
+                        setPadding(dp(10), dp(10), dp(10), dp(10))
                         setBackgroundResource(R.drawable.bg_product_card)
                         layoutParams = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
-                        ).apply { bottomMargin = dp(6) }
+                        ).apply { bottomMargin = dp(8) }
+                        isClickable = isEnabledChoice
+                        isFocusable = isEnabledChoice
+                        if (isEnabledChoice) {
+                            setOnClickListener { onChooseOption?.invoke(msg.id, group.id, option.id) }
+                        }
                     }
                     val image = ImageView(ctx).apply {
-                        layoutParams = LinearLayout.LayoutParams(dp(54), dp(54)).apply { marginEnd = dp(8) }
+                        layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginEnd = dp(10) }
                         scaleType = ImageView.ScaleType.CENTER_CROP
                         contentDescription = "Открыть фото: ${card.name}"
                         if (!card.imageUrl.isNullOrBlank()) {
@@ -230,22 +237,54 @@ class ChatAdapter(
                     }
                     ImageLoader.load(image, card.imageUrl)
                     row.addView(image)
-                    val details = listOf(card.store, card.formattedWeight(),
-                        "${MoneyFormatter.formatKop(card.unitPriceKop)} за уп.")
-                        .filter { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
-                        .joinToString(" · ")
-                    val button = RadioButton(ctx).apply {
+
+                    val infoCol = LinearLayout(ctx).apply {
+                        orientation = LinearLayout.VERTICAL
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                        text = "${card.name}\n$details"
+                    }
+                    val txtTitle = TextView(ctx).apply {
+                        text = card.name
                         textSize = 14f
                         setTextColor(0xFF111827.toInt())
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        maxLines = 2
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    }
+                    val weight = card.formattedWeight()
+                    val showWeight = weight.isNotBlank() && !card.name.lowercase().contains(weight.lowercase())
+                    val metaText = listOfNotNull(
+                        card.store.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) },
+                        weight.takeIf { showWeight }
+                    ).joinToString(" · ")
+                    val txtMeta = TextView(ctx).apply {
+                        text = metaText
+                        textSize = 12f
+                        setTextColor(0xFF6B7280.toInt())
+                        setPadding(0, dp(2), 0, dp(2))
+                    }
+                    val txtPrice = TextView(ctx).apply {
+                        text = MoneyFormatter.formatKop(card.unitPriceKop)
+                        textSize = 15f
+                        setTextColor(0xFF111827.toInt())
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    }
+                    infoCol.addView(txtTitle)
+                    if (metaText.isNotBlank()) infoCol.addView(txtMeta)
+                    infoCol.addView(txtPrice)
+                    row.addView(infoCol)
+
+                    val radio = RadioButton(ctx).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { marginStart = dp(6) }
                         buttonTintList = android.content.res.ColorStateList.valueOf(0xFF0F766E.toInt())
-                        contentDescription = "${group.label}: ${card.name}, $details"
-                        isChecked = panel.selected[group.id] == option.id
-                        isEnabled = panel.phase == ChoicePhase.CHOOSING
+                        contentDescription = "${group.label}: ${card.name}"
+                        isChecked = isSelected
+                        isEnabled = isEnabledChoice
                         setOnClickListener { onChooseOption?.invoke(msg.id, group.id, option.id) }
                     }
-                    row.addView(button)
+                    row.addView(radio)
                     containerProducts.addView(row)
                 }
             }

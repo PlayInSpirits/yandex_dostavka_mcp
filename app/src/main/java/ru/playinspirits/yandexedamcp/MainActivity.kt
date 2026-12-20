@@ -129,6 +129,7 @@ class MainActivity : AppCompatActivity() {
         mainPanel = findViewById(R.id.mainPanel)
         webOverlayPanel = findViewById(R.id.webOverlayPanel)
         txtStatusSubtitle = findViewById(R.id.txtStatusSubtitle)
+        findViewById<TextView>(R.id.txtAppVersion).text = "v${BuildConfig.VERSION_NAME}"
         txtWebOverlayHint = findViewById(R.id.txtWebOverlayHint)
         txtVoiceStatus = findViewById(R.id.txtVoiceStatus)
         btnClearChatTop = findViewById(R.id.btnClearChatTop)
@@ -154,6 +155,51 @@ class MainActivity : AppCompatActivity() {
 
         restoreDialogAndCheckAutoClear()
         refreshGatewayStatus()
+        startAutoUpdateCheck()
+    }
+
+    private fun startAutoUpdateCheck() {
+        val banner = findViewById<View>(R.id.layoutUpdateBanner)
+        val txtStatus = findViewById<TextView>(R.id.txtUpdateStatus)
+        val progress = findViewById<android.widget.ProgressBar>(R.id.progressUpdate)
+        val btnInstall = findViewById<Button>(R.id.btnInstallUpdate)
+
+        AppUpdater.checkAndAutoUpdate(
+            context = applicationContext,
+            currentVersion = BuildConfig.VERSION_NAME,
+            executor = ioExecutor,
+            mainHandler = mainHandler,
+            callback = object : AppUpdater.Callback {
+                override fun onProgress(statusText: String, percent: Int, indeterminate: Boolean) {
+                    banner.visibility = View.VISIBLE
+                    btnInstall.visibility = View.GONE
+                    txtStatus.text = statusText
+                    progress.visibility = View.VISIBLE
+                    progress.isIndeterminate = indeterminate
+                    if (!indeterminate) progress.progress = percent
+                }
+
+                override fun onReadyToInstall(version: String, apkFile: java.io.File) {
+                    banner.visibility = View.VISIBLE
+                    progress.visibility = View.GONE
+                    txtStatus.text = "Обновление $version скачано — запускаю установку..."
+                    btnInstall.visibility = View.VISIBLE
+                    btnInstall.setOnClickListener { AppUpdater.launchInstall(this@MainActivity, apkFile) }
+                    AppUpdater.launchInstall(this@MainActivity, apkFile)
+                }
+
+                override fun onError(message: String) {
+                    banner.visibility = View.VISIBLE
+                    progress.visibility = View.GONE
+                    btnInstall.visibility = View.GONE
+                    txtStatus.text = message
+                }
+
+                override fun onUpToDate() {
+                    banner.visibility = View.GONE
+                }
+            }
+        )
     }
 
     override fun onResume() {
