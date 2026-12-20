@@ -5,7 +5,7 @@
 ## Сборка и тесты
 - **Окружение и JVM unit-тесты:** `source scripts/dev-env.sh && gradle testDebugUnitTest --offline --no-daemon`
 - **Эмулятор:** `./scripts/run-emu.sh`
-- **Сборка подписанного релизного APK:** `dist/yandex-eda-mcp-v0.6.4.apk` (Wave 4; установка и проверка на Realme 12 5G ожидаются)
+- **Сборка подписанного релизного APK:** `dist/yandex-eda-mcp-v0.6.4.apk` 
 
 ## Подключение к standalone-шлюзу
 1. На ПК запустите шлюз и получите параметры сопряжения:
