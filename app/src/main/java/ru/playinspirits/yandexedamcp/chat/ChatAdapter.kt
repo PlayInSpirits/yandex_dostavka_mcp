@@ -1,5 +1,6 @@
 package ru.playinspirits.yandexedamcp.chat
 
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -7,14 +8,18 @@ import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.RadioButton
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.recyclerview.widget.RecyclerView
 import ru.playinspirits.yandexedamcp.R
 
 class ChatAdapter(
     private val messages: MutableList<ChatMessage>,
     private val onTransferBasket: (StoreBasket) -> Unit,
-    private val onDialogInteraction: ((StoreBasket?) -> Unit)? = null
+    private val onDialogInteraction: ((StoreBasket?) -> Unit)? = null,
+    private val onChooseOption: ((String, String, String) -> Unit)? = null,
+    private val onRetryChoices: ((String) -> Unit)? = null
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     companion object {
@@ -69,7 +74,13 @@ class ChatAdapter(
                 txtWarnings.visibility = View.GONE
             }
 
-            if (msg.baskets.isNotEmpty()) {
+            val panel = msg.choicePanel
+            if (panel != null) {
+                scrollStores.visibility = View.GONE
+                containerBasketFooter.visibility = View.GONE
+                btnTransfer.setOnClickListener(null)
+                renderChoiceGroups(msg, panel)
+            } else if (msg.baskets.isNotEmpty() && !msg.isChoicePreview) {
                 val safeIdx = msg.selectedBasketIndex.coerceIn(0, msg.baskets.lastIndex)
                 msg.selectedBasketIndex = safeIdx
                 renderStoreChips(msg)
@@ -77,11 +88,14 @@ class ChatAdapter(
             } else if (msg.products.isNotEmpty()) {
                 scrollStores.visibility = View.GONE
                 containerBasketFooter.visibility = View.GONE
-                renderProductCards(msg.products, onQtyChanged = null)
+                btnTransfer.setOnClickListener(null)
+                renderProductCards(msg.products, readOnly = msg.isChoicePreview, onQtyChanged = null)
             } else {
                 scrollStores.visibility = View.GONE
+                containerProducts.removeAllViews()
                 containerProducts.visibility = View.GONE
                 containerBasketFooter.visibility = View.GONE
+                btnTransfer.setOnClickListener(null)
             }
         }
 
@@ -160,8 +174,90 @@ class ChatAdapter(
             txtBasketMeta.visibility = if (metaParts.isEmpty()) View.GONE else View.VISIBLE
         }
 
+        private fun dp(value: Int): Int = (value * itemView.resources.displayMetrics.density + 0.5f).toInt()
+
+        private fun openPhoto(card: ChatProductCard) {
+            if (card.imageUrl.isNullOrBlank()) return
+            val photo = ImageView(itemView.context).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = "Фото: ${card.name}"
+                adjustViewBounds = true
+                minimumHeight = dp(180)
+            }
+            ImageLoader.load(photo, card.imageUrl)
+            AlertDialog.Builder(itemView.context).setTitle(card.name).setView(photo)
+                .setPositiveButton("Закрыть", null).show()
+        }
+
+        private fun renderChoiceGroups(msg: ChatMessage, panel: ChoicePanel) {
+            val ctx = itemView.context
+            containerProducts.removeAllViews()
+            containerProducts.visibility = View.VISIBLE
+            fun line(value: String, prominent: Boolean = false) = TextView(ctx).apply {
+                text = value
+                textSize = if (prominent) 15f else 13f
+                if (prominent) setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(0, dp(8), 0, dp(4))
+            }
+            for (group in panel.plan.groups) {
+                val quantityLabel = if (group.by == "pieces") "шт." else "уп."
+                containerProducts.addView(line("${group.label} · ${group.quantity} $quantityLabel", true))
+                if (group.options.isEmpty()) {
+                    containerProducts.addView(line("Подходящих вариантов нет. Набор не будет отправлен."))
+                    continue
+                }
+                for (option in group.options) {
+                    val card = option.product
+                    val row = LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(6), dp(3), dp(6), dp(3))
+                        setBackgroundResource(R.drawable.bg_product_card)
+                    }
+                    val image = ImageView(ctx).apply {
+                        layoutParams = LinearLayout.LayoutParams(dp(54), dp(54))
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        contentDescription = "Открыть фото: ${card.name}"
+                        if (!card.imageUrl.isNullOrBlank()) {
+                            setOnClickListener { openPhoto(card) }
+                            isFocusable = true
+                        }
+                    }
+                    ImageLoader.load(image, card.imageUrl)
+                    row.addView(image)
+                    val details = listOf(card.store, card.formattedWeight(),
+                        "${MoneyFormatter.formatKop(card.unitPriceKop)} за уп.")
+                        .filter { it.isNotBlank() }.joinToString(" · ")
+                    val button = RadioButton(ctx).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        text = "${card.name}\n$details"
+                        contentDescription = "${group.label}: ${card.name}, $details"
+                        isChecked = panel.selected[group.id] == option.id
+                        isEnabled = panel.phase == ChoicePhase.CHOOSING
+                        setOnClickListener { onChooseOption?.invoke(msg.id, group.id, option.id) }
+                    }
+                    row.addView(button)
+                    containerProducts.addView(row)
+                }
+            }
+            when (panel.phase) {
+                ChoicePhase.SUBMITTING -> containerProducts.addView(line("Проверяю выбранный набор…"))
+                ChoicePhase.RETRYABLE -> {
+                    containerProducts.addView(line(panel.detail ?: "Подтверждение не получено."))
+                    containerProducts.addView(Button(ctx).apply {
+                        text = "Повторить проверку"
+                        setOnClickListener { onRetryChoices?.invoke(msg.id) }
+                    })
+                }
+                ChoicePhase.STALE, ChoicePhase.FAILED ->
+                    containerProducts.addView(line(panel.detail ?: "Попроси показать варианты снова."))
+                ChoicePhase.CHOOSING -> Unit
+            }
+        }
+
         private fun renderProductCards(
             cards: List<ChatProductCard>,
+            readOnly: Boolean = false,
             onQtyChanged: (() -> Unit)?
         ) {
             containerProducts.removeAllViews()
@@ -182,6 +278,14 @@ class ChatAdapter(
                 val btnPlus = cardView.findViewById<Button>(R.id.btnQtyPlus)
 
                 ImageLoader.load(img, card.imageUrl)
+                if (readOnly && !card.imageUrl.isNullOrBlank()) {
+                    img.contentDescription = "Открыть фото: ${card.name}"
+                    img.setOnClickListener { openPhoto(card) }
+                }
+                if (readOnly) {
+                    btnMinus.visibility = View.GONE
+                    btnPlus.visibility = View.GONE
+                }
                 txtName.text = card.name
                 val subParts = listOfNotNull(
                     card.store.ifBlank { null },

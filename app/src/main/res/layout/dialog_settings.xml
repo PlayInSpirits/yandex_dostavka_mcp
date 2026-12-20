@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content">
+    android:layout_height="wrap_content"
+    android:background="#FFFFFF">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="#FFFFFF"
         android:orientation="vertical"
         android:padding="18dp">
 
@@ -13,8 +15,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Адрес шлюза GroceryAI (LAN или будущий VPS HTTPS)"
-            android:textColor="#374151"
-            android:textSize="13sp" />
+            android:textColor="#111827"
+            android:textSize="13sp"
+            android:textStyle="bold" />
 
         <EditText
             android:id="@+id/editGatewayUrl"
@@ -23,6 +26,8 @@
             android:hint="https://192.168.1.10:8765"
             android:inputType="textUri"
             android:minHeight="48dp"
+            android:textColor="#111827"
+            android:textColorHint="#6B7280"
             android:textSize="14sp" />
 
         <TextView
@@ -30,8 +35,9 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:text="Bearer-токен доступа"
-            android:textColor="#374151"
-            android:textSize="13sp" />
+            android:textColor="#111827"
+            android:textSize="13sp"
+            android:textStyle="bold" />
 
         <EditText
             android:id="@+id/editGatewayToken"
@@ -40,6 +46,8 @@
             android:hint="Токен из gateway_ctl.py pairing"
             android:inputType="textVisiblePassword"
             android:minHeight="48dp"
+            android:textColor="#111827"
+            android:textColorHint="#6B7280"
             android:textSize="14sp" />
 
         <TextView
@@ -47,8 +55,9 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:text="SHA-256 пин TLS-сертификата (для LAN HTTPS; пусто для VPS)"
-            android:textColor="#374151"
-            android:textSize="13sp" />
+            android:textColor="#111827"
+            android:textSize="13sp"
+            android:textStyle="bold" />
 
         <EditText
             android:id="@+id/editGatewayTlsPin"
@@ -57,6 +66,8 @@
             android:hint="64 hex-символа из gateway_ctl.py pairing"
             android:inputType="textNoSuggestions"
             android:minHeight="48dp"
+            android:textColor="#111827"
+            android:textColorHint="#6B7280"
             android:textSize="13sp" />
 
         <TextView
@@ -64,8 +75,9 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:text="@string/label_ai_provider"
-            android:textColor="#374151"
-            android:textSize="13sp" />
+            android:textColor="#111827"
+            android:textSize="13sp"
+            android:textStyle="bold" />
 
         <RadioGroup
             android:id="@+id/radioGroupAiProvider"
@@ -78,20 +90,24 @@
                 android:id="@+id/radioProviderGemini"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:buttonTint="#0F766E"
                 android:checked="true"
-                android:minHeight="40dp"
+                android:minHeight="44dp"
                 android:text="@string/provider_gemini"
                 android:textColor="#111827"
-                android:textSize="14sp" />
+                android:textSize="14sp"
+                android:textStyle="bold" />
 
             <RadioButton
                 android:id="@+id/radioProviderLocal"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="40dp"
+                android:buttonTint="#0F766E"
+                android:minHeight="44dp"
                 android:text="@string/provider_local"
                 android:textColor="#111827"
-                android:textSize="14sp" />
+                android:textSize="14sp"
+                android:textStyle="bold" />
         </RadioGroup>
 
         <Button
@@ -110,7 +126,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:textColor="#4B5563"
+            android:textColor="#111827"
             android:textSize="12sp"
             android:visibility="gone" />
 
@@ -119,8 +135,11 @@
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:layout_marginTop="12dp"
+            android:backgroundTint="#E5E7EB"
             android:text="Войти в Яндекс Еду / выбрать адрес"
-            android:textAllCaps="false" />
+            android:textAllCaps="false"
+            android:textColor="#111827"
+            android:textStyle="bold" />
 
         <Button
             android:id="@+id/btnDialogClearChat"
@@ -130,7 +149,8 @@
             android:layout_marginTop="4dp"
             android:text="Очистить диалог"
             android:textAllCaps="false"
-            android:textColor="#B91C1C" />
+            android:textColor="#DC2626"
+            android:textStyle="bold" />
 
         <Button
             android:id="@+id/btnDialogCopyLogs"
@@ -139,6 +159,8 @@
             android:layout_height="48dp"
             android:layout_marginTop="4dp"
             android:text="Скопировать журнал переноса"
-            android:textAllCaps="false" />
+            android:textAllCaps="false"
+            android:textColor="#0F766E"
+            android:textStyle="bold" />
     </LinearLayout>
 </ScrollView>

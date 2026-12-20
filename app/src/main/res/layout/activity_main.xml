@@ -85,10 +85,26 @@
                     android:id="@+id/txtStatusSubtitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:text="Проверка подключения..."
-                    android:textColor="#6B7280"
+                    android:textColor="#4B5563"
                     android:textSize="12sp" />
             </LinearLayout>
+
+            <Button
+                android:id="@+id/btnClearChatTop"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:paddingHorizontal="10dp"
+                android:text="Очистить"
+                android:textAllCaps="false"
+                android:textColor="#DC2626"
+                android:textSize="13sp"
+                android:textStyle="bold" />
 
             <Button
                 android:id="@+id/btnSettings"
@@ -97,10 +113,10 @@
                 android:layout_height="48dp"
                 android:minWidth="48dp"
                 android:minHeight="48dp"
-                android:paddingHorizontal="12dp"
+                android:paddingHorizontal="10dp"
                 android:text="⚙ Настройки"
                 android:textAllCaps="false"
-                android:textColor="#374151"
+                android:textColor="#111827"
                 android:textSize="13sp" />
         </LinearLayout>
 
@@ -131,6 +147,15 @@
             android:textColor="#92400E"
             android:textSize="12sp"
             android:visibility="gone" />
+
+        <CheckBox
+            android:id="@+id/checkboxGroupedChoices"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="12dp"
+            android:text="Сначала показать варианты"
+            android:textColor="#374151"
+            android:textSize="13sp" />
 
         <!-- Bottom ChatGPT-style composer -->
         <LinearLayout

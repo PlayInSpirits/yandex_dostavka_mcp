@@ -20,6 +20,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -38,6 +39,8 @@ import ru.playinspirits.yandexedamcp.chat.AiProvider
 import ru.playinspirits.yandexedamcp.chat.AutoClearEvaluation
 import ru.playinspirits.yandexedamcp.chat.ChatAdapter
 import ru.playinspirits.yandexedamcp.chat.ChatMessage
+import ru.playinspirits.yandexedamcp.chat.ChoicePanel
+import ru.playinspirits.yandexedamcp.chat.ChoicePhase
 import ru.playinspirits.yandexedamcp.chat.DialogLifecycleManager
 import ru.playinspirits.yandexedamcp.chat.DialogStateStore
 import ru.playinspirits.yandexedamcp.chat.DraftItem
@@ -65,6 +68,7 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_GATEWAY_TOKEN = "gateway_token"
         private const val KEY_GATEWAY_TLS_PIN = "gateway_tls_pin"
         private const val KEY_AI_PROVIDER = "ai_provider"
+        private const val KEY_GROUPED_CHOICES = "grouped_choices_enabled"
         private const val KEY_LEGACY_CHAT_HISTORY = "chat_history_v1"
         private const val DEFAULT_EMULATOR_URL = "https://10.0.2.2:8765"
         private const val WELCOME_TEXT =
@@ -76,10 +80,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtStatusSubtitle: TextView
     private lateinit var txtWebOverlayHint: TextView
     private lateinit var txtVoiceStatus: TextView
+    private lateinit var btnClearChatTop: Button
     private lateinit var btnSettings: Button
     private lateinit var btnAuthDone: Button
     private lateinit var btnMic: Button
     private lateinit var btnSend: Button
+    private lateinit var checkboxGrouped: CheckBox
     private lateinit var editMessage: EditText
     private lateinit var recyclerChat: RecyclerView
     private lateinit var webView: WebView
@@ -98,6 +104,7 @@ class MainActivity : AppCompatActivity() {
     private val transferLogs = ArrayDeque<String>(100)
     private var voiceBaseText: String = ""
     private var autoClearRunnable: Runnable? = null
+    private var latestChatTurnId: String? = null
 
     private fun appendTransferLog(line: String) {
         if (transferLogs.size >= 100) transferLogs.removeFirst()
@@ -124,10 +131,12 @@ class MainActivity : AppCompatActivity() {
         txtStatusSubtitle = findViewById(R.id.txtStatusSubtitle)
         txtWebOverlayHint = findViewById(R.id.txtWebOverlayHint)
         txtVoiceStatus = findViewById(R.id.txtVoiceStatus)
+        btnClearChatTop = findViewById(R.id.btnClearChatTop)
         btnSettings = findViewById(R.id.btnSettings)
         btnAuthDone = findViewById(R.id.btnAuthDone)
         btnMic = findViewById(R.id.btnMic)
         btnSend = findViewById(R.id.btnSend)
+        checkboxGrouped = findViewById(R.id.checkboxGroupedChoices)
         editMessage = findViewById(R.id.editMessage)
         recyclerChat = findViewById(R.id.recyclerChat)
         webView = findViewById(R.id.webView)
@@ -291,7 +300,9 @@ class MainActivity : AppCompatActivity() {
                     draftItems = updatedDraft,
                     cancelTimer = true
                 )
-            }
+            },
+            onChooseOption = { msgId, groupId, optionId -> chooseOption(msgId, groupId, optionId) },
+            onRetryChoices = { msgId -> retryChoice(msgId) }
         )
         recyclerChat.layoutManager = LinearLayoutManager(this).apply {
             stackFromEnd = true
@@ -346,6 +357,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupControls() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        checkboxGrouped.isChecked = prefs.getBoolean(KEY_GROUPED_CHOICES, true)
+        checkboxGrouped.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean(KEY_GROUPED_CHOICES, checked).apply()
+            if (!checked && messages.isNotEmpty()) {
+                invalidateChoicePanels()
+                lifecycleManager.updateDialogContent(messages, cancelTimer = true)
+            }
+        }
+        btnClearChatTop.setOnClickListener {
+            clearDialogHistory()
+            Toast.makeText(this, "Диалог очищен", Toast.LENGTH_SHORT).show()
+        }
         btnSettings.setOnClickListener { showSettingsDialog() }
 
         btnAuthDone.setOnClickListener {
@@ -415,6 +439,8 @@ class MainActivity : AppCompatActivity() {
         // Any user message cancels post-transfer auto-clear timer immediately.
         cancelForegroundAutoClearTimer()
         lifecycleManager.onUserContinuedDialog()
+        invalidateChoicePanels()
+        val grouped = checkboxGrouped.isChecked
 
         val recentHistory = messages
             .filter { !it.isLoading && it.text.isNotBlank() }
@@ -430,6 +456,7 @@ class MainActivity : AppCompatActivity() {
             AiProvider.LOCAL -> "Запрашиваю локальную LLM + GroceryAI..."
         }
         val loadingId = UUID.randomUUID().toString()
+        latestChatTurnId = loadingId
         messages.add(ChatMessage(id = loadingId, isUser = false, text = loadingText, isLoading = true))
         chatAdapter.notifyItemRangeInserted(messages.size - 2, 2)
         recyclerChat.scrollToPosition(messages.size - 1)
@@ -447,20 +474,28 @@ class MainActivity : AppCompatActivity() {
                 history = recentHistory,
                 dialogId = requestDialogId,
                 provider = cfg.aiProvider,
-                draftItems = currentState.draftItems
+                draftItems = currentState.draftItems,
+                groupedChoices = grouped
             )
             mainHandler.post {
-                if (lifecycleManager.state().dialogId != requestDialogId) {
+                if (isDestroyed || isFinishing || lifecycleManager.state().dialogId != requestDialogId) {
                     return@post
                 }
                 val idx = messages.indexOfFirst { it.id == loadingId }
+                val chooseHere = resp.choicePlan?.takeIf {
+                    resp.ok && grouped && checkboxGrouped.isChecked && latestChatTurnId == loadingId &&
+                        it.dialogId == requestDialogId
+                }
+                val skipPlan = resp.choicePlan != null && chooseHere == null
                 val replyMsg = ChatMessage(
                     id = loadingId,
                     isUser = false,
-                    text = resp.reply.ifBlank { "Готово." },
+                    text = if (skipPlan) "Эти варианты относятся к предыдущему запросу и больше недоступны."
+                        else resp.reply.ifBlank { "Готово." },
                     warnings = resp.warnings,
-                    baskets = if (resp.ok) resp.baskets else emptyList(),
-                    products = if (resp.ok) resp.products else emptyList()
+                    baskets = if (resp.ok && !grouped) resp.baskets else emptyList(),
+                    products = if (resp.ok) resp.products else emptyList(),
+                    choicePanel = chooseHere?.let { ChoicePanel.new(it, cfg) }
                 )
                 if (idx >= 0) {
                     messages[idx] = replyMsg
@@ -472,6 +507,7 @@ class MainActivity : AppCompatActivity() {
 
                 if (resp.ok) {
                     val nextDraft = when {
+                        grouped -> null
                         resp.hasDraftField -> resp.draftItems
                         resp.baskets.isNotEmpty() -> resp.baskets[0].items.map { DraftItem.fromProductCard(it) }
                         else -> null
@@ -490,6 +526,72 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
                 recyclerChat.scrollToPosition(messages.size - 1)
+            }
+        }
+    }
+
+    private fun invalidateChoicePanels() {
+        messages.indices.forEach { index ->
+            val panel = messages[index].choicePanel ?: return@forEach
+            if (panel.phase in setOf(ChoicePhase.CHOOSING, ChoicePhase.SUBMITTING, ChoicePhase.RETRYABLE)) {
+                messages[index] = messages[index].copy(choicePanel = panel.copy(phase = ChoicePhase.STALE,
+                    detail = "Открыт новый запрос. Если нужно, попроси показать варианты ещё раз."))
+                chatAdapter.notifyItemChanged(index)
+            }
+        }
+    }
+
+    private fun chooseOption(msgId: String, groupId: String, optionId: String) {
+        updateChoicePanel(msgId) { old -> old.select(groupId, optionId) }
+    }
+
+    private fun retryChoice(msgId: String) {
+        updateChoicePanel(msgId) { old -> old.retry() }
+    }
+
+    private fun updateChoicePanel(msgId: String, transform: (ChoicePanel) -> ChoicePanel) {
+        val index = messages.indexOfFirst { it.id == msgId }
+        val msg = messages.getOrNull(index) ?: return
+        val panel = msg.choicePanel ?: return
+        val cfg = loadGatewayConfig()
+        if (lifecycleManager.state().dialogId != panel.plan.dialogId) return
+        val next = if (!panel.matches(cfg)) {
+            panel.copy(phase = ChoicePhase.STALE, detail = "Подключение или модель изменились. Запроси варианты снова.")
+        } else transform(panel)
+        if (next == panel) return
+        cancelForegroundAutoClearTimer()
+        lifecycleManager.onUserContinuedDialog()
+        messages[index] = msg.copy(choicePanel = next)
+        // Persist explicit selections and the key before launching the one network operation.
+        lifecycleManager.updateDialogContent(messages, cancelTimer = true)
+        chatAdapter.notifyItemChanged(index)
+        val request = next.request() ?: return
+        ioExecutor.execute {
+            val outcome = gatewayClient.finalizeChoices(cfg, request)
+            mainHandler.post {
+                if (isDestroyed || isFinishing || lifecycleManager.state().dialogId != request.dialogId) return@post
+                val updatedIndex = messages.indexOfFirst { it.id == msgId }
+                val previous = messages.getOrNull(updatedIndex) ?: return@post
+                val active = previous.choicePanel ?: return@post
+                if (active.phase != ChoicePhase.SUBMITTING || active.key != request.idempotencyKey ||
+                    active.plan.planId != request.planId) return@post
+                messages[updatedIndex] = if (outcome.status == "preview") {
+                    val sum = outcome.merchandiseKop?.let(MoneyFormatter::formatKop)
+                    val note = sum?.let { "\nТовары: $it, без доставки и сборов." }.orEmpty()
+                    previous.copy(text = "${outcome.detail}$note\nВ Яндекс Еду ничего не перенесено.",
+                        choicePanel = null, products = outcome.items, baskets = emptyList(),
+                        isChoicePreview = true, warnings = outcome.warnings)
+                } else {
+                    val phase = when {
+                        outcome.retryable -> ChoicePhase.RETRYABLE
+                        outcome.status in setOf("stale_options", "plan_expired", "revision_conflict") -> ChoicePhase.STALE
+                        else -> ChoicePhase.FAILED
+                    }
+                    previous.copy(choicePanel = active.copy(phase = phase, detail = outcome.detail))
+                }
+                // Preview is never a draft mutation, basket transfer, or order.
+                lifecycleManager.updateDialogContent(messages, cancelTimer = true)
+                chatAdapter.notifyItemChanged(updatedIndex)
             }
         }
     }

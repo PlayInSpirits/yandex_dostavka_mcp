@@ -272,7 +272,9 @@ data class ChatMessage(
     val baskets: List<StoreBasket> = emptyList(),
     val products: List<ChatProductCard> = emptyList(),
     var selectedBasketIndex: Int = 0,
-    val isLoading: Boolean = false
+    val isLoading: Boolean = false,
+    val choicePanel: ChoicePanel? = null,
+    val isChoicePreview: Boolean = false
 ) {
     fun toJson(): JSONObject {
         val warningsArr = JSONArray()
@@ -289,6 +291,8 @@ data class ChatMessage(
             .put("baskets", basketsArr)
             .put("products", productsArr)
             .put("selected_basket_index", selectedBasketIndex)
+            .put("choice_panel", choicePanel?.toJson() ?: JSONObject.NULL)
+            .put("is_choice_preview", isChoicePreview)
     }
 
     companion object {
@@ -320,7 +324,9 @@ data class ChatMessage(
                 baskets = baskets,
                 products = products,
                 selectedBasketIndex = safeSelIdx,
-                isLoading = false
+                isLoading = false,
+                choicePanel = obj.optJSONObject("choice_panel")?.let { ChoicePanel.fromStorage(it) },
+                isChoicePreview = obj.optBoolean("is_choice_preview", false)
             )
         }
     }

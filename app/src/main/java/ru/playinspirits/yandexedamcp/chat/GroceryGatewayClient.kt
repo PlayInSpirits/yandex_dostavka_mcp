@@ -42,7 +42,8 @@ data class GatewayHealth(
     val geminiProvider: ProviderHealthInfo = ProviderHealthInfo(),
     val localProvider: ProviderHealthInfo = ProviderHealthInfo(),
     val budget: GatewayBudgetInfo? = null,
-    val error: String? = null
+    val error: String? = null,
+    val groupedChoicesVersion: Int? = null
 ) {
     fun providerInfo(provider: AiProvider): ProviderHealthInfo = when (provider) {
         AiProvider.GEMINI -> geminiProvider
@@ -64,10 +65,15 @@ data class GatewayChatResponse(
     val draftItems: List<DraftItem> = emptyList(),
     val hasDraftField: Boolean = false,
     val errorCode: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    val choicePlan: ChoicePlan? = null
 )
 
-class GroceryGatewayClient {
+class GroceryGatewayClient internal constructor(
+    private val openForTest: ((String, GatewayConfig) -> HttpURLConnection)?
+) {
+    constructor() : this(null)
+
 
     companion object {
         private val PRIVATE_IPV4_RE = Regex(
@@ -207,7 +213,8 @@ class GroceryGatewayClient {
                 activeProvider = json.optCleanString("active_provider") ?: "",
                 geminiProvider = geminiInfo,
                 localProvider = localInfo,
-                budget = budgetInfo
+                budget = budgetInfo,
+                groupedChoicesVersion = json.optJSONObject("capabilities")?.opt("grouped_choices") as? Int
             )
         }
 
@@ -279,6 +286,22 @@ class GroceryGatewayClient {
                 )
             }
 
+            // Grouped choices are always read-only until the separately authenticated preview.
+            if (json.has("groups") && (status == "options" || status == "no_match")) {
+                val plan = ChoicePlan.fromJson(json)
+                val safe = plan != null && !json.has("draft") && json.optJSONArray("baskets")?.length() == 0
+                val safeReply = serverReply.ifBlank { "Выбери по одному варианту для каждого товара." }
+                return GatewayChatResponse(
+                    ok = safe,
+                    dialogId = json.optCleanString("dialog_id") ?: "",
+                    status = status,
+                    provider = json.optCleanString("provider") ?: requestedProvider.wireValue,
+                    reply = if (safe) safeReply else "Не удалось прочитать варианты. Черновик не изменён.",
+                    warnings = warnings,
+                    missingItems = missingItems,
+                    choicePlan = plan?.takeIf { safe }
+                )
+            }
             val basketsArr = json.optJSONArray("baskets") ?: JSONArray()
             val baskets = mutableListOf<StoreBasket>()
             for (i in 0 until basketsArr.length()) {
@@ -347,6 +370,7 @@ class GroceryGatewayClient {
     }
 
     internal fun openConnection(urlStr: String, config: GatewayConfig): HttpURLConnection {
+        openForTest?.let { return it(urlStr, config) }
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         val pin = normalizePin(config.tlsPinSha256)
         if (conn is HttpsURLConnection && pin.isNotEmpty()) {
@@ -377,7 +401,7 @@ class GroceryGatewayClient {
         return conn
     }
 
-    fun checkHealth(config: GatewayConfig): GatewayHealth {
+    fun checkHealth(config: GatewayConfig, followsRedirects: Boolean = true): GatewayHealth {
         val urlErr = validateEndpointUrl(config.baseUrl)
         if (urlErr != null) return GatewayHealth(ok = false, error = urlErr)
         val pinErr = validatePin(config.tlsPinSha256)
@@ -386,6 +410,7 @@ class GroceryGatewayClient {
         return try {
             val conn = openConnection("${config.baseUrl.trimEnd('/')}/health", config).apply {
                 requestMethod = "GET"
+                instanceFollowRedirects = followsRedirects
                 connectTimeout = 5000
                 readTimeout = 5000
             }
@@ -404,14 +429,22 @@ class GroceryGatewayClient {
         }
     }
 
+    private fun supportsGroupedChoices(url: String): Boolean =
+        runCatching { URI(url.trim()).scheme.equals("https", ignoreCase = true) }.getOrDefault(false)
+
     fun sendMessage(
         config: GatewayConfig,
         message: String,
         history: List<HistoryTurn> = emptyList(),
         dialogId: String? = null,
         provider: AiProvider = config.aiProvider,
-        draftItems: List<DraftItem> = emptyList()
+        draftItems: List<DraftItem> = emptyList(),
+        groupedChoices: Boolean = false
     ): GatewayChatResponse {
+        if (groupedChoices && !supportsGroupedChoices(config.baseUrl)) {
+            return GatewayChatResponse(ok = false, status = "api_error", reply = "Для выбора вариантов нужен HTTPS-шлюз.",
+                errorCode = "https_required")
+        }
         val urlErr = validateEndpointUrl(config.baseUrl)
         if (urlErr != null) {
             return GatewayChatResponse(ok = false, status = "api_error", reply = urlErr, error = urlErr)
@@ -425,11 +458,23 @@ class GroceryGatewayClient {
             return GatewayChatResponse(ok = false, status = "api_error", reply = msg, error = "missing_token")
         }
 
+        if (groupedChoices) {
+            val health = checkHealth(config, followsRedirects = false)
+            if (!health.ok || health.groupedChoicesVersion != 1) {
+                val detail = if (health.ok) "Эта версия шлюза не поддерживает выбор вариантов. Обнови шлюз или явно выключи режим вариантов. Запрос не отправлен."
+                    else "Не удалось подтвердить поддержку выбора вариантов у шлюза. Запрос не отправлен."
+                return GatewayChatResponse(ok = false, status = "api_error", reply = detail,
+                    errorCode = "grouped_gateway_unsupported")
+            }
+        }
+        // Dedicated path is unknown to old gateways, even if a gateway was replaced after /health.
+        val path = if (groupedChoices) "/api/v1/choices/voice" else "/api/v1/chat"
         return try {
-            val conn = openConnection("${config.baseUrl.trimEnd('/')}/api/v1/chat", config).apply {
+            val conn = openConnection("${config.baseUrl.trimEnd('/')}$path", config).apply {
                 requestMethod = "POST"
                 connectTimeout = 6000
                 readTimeout = 85000
+                if (groupedChoices) instanceFollowRedirects = false
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Authorization", "Bearer ${config.bearerToken.trim()}")
@@ -438,10 +483,11 @@ class GroceryGatewayClient {
                 val payload = JSONObject()
                     .put("message", message)
                     .put("provider", provider.wireValue)
+                if (groupedChoices) payload.put("grouped_choices", true)
                 if (!dialogId.isNullOrBlank()) {
                     payload.put("dialog_id", dialogId.trim())
                 }
-                if (history.isNotEmpty()) {
+                if (!groupedChoices && history.isNotEmpty()) {
                     val histArr = JSONArray()
                     history.takeLast(8).forEach { turn ->
                         histArr.put(
@@ -452,9 +498,11 @@ class GroceryGatewayClient {
                     }
                     payload.put("history", histArr)
                 }
-                val draftArr = JSONArray()
-                draftItems.forEach { draftArr.put(it.toJson()) }
-                payload.put("draft_items", draftArr)
+                if (!groupedChoices) {
+                    val draftArr = JSONArray()
+                    draftItems.forEach { draftArr.put(it.toJson()) }
+                    payload.put("draft_items", draftArr)
+                }
 
                 val reqBytes = payload.toString().toByteArray(Charsets.UTF_8)
                 conn.outputStream.use { it.write(reqBytes) }
@@ -501,6 +549,68 @@ class GroceryGatewayClient {
                 errorCode = e.javaClass.simpleName,
                 error = e.javaClass.simpleName
             )
+        }
+    }
+
+    fun finalizeChoices(config: GatewayConfig, request: ChoiceFinalizeRequest): ChoicePreview {
+        val configError = validateEndpointUrl(config.baseUrl) ?: validatePin(config.tlsPinSha256)
+        if (configError != null || config.bearerToken.isBlank() || !supportsGroupedChoices(config.baseUrl)) {
+            return ChoicePreview("invalid_config", "Проверь HTTPS и настройки подключения к шлюзу.")
+        }
+        return try {
+            val conn = openConnection("${config.baseUrl.trimEnd('/')}/api/v1/choices/finalize", config).apply {
+                requestMethod = "POST"
+                instanceFollowRedirects = false
+                connectTimeout = 6000
+                readTimeout = 90000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Authorization", "Bearer ${config.bearerToken.trim()}")
+            }
+            try {
+                conn.outputStream.use { it.write(request.toJson().toString().toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                val obj = runCatching { JSONObject(readStream(if (code in 200..299) conn.inputStream else conn.errorStream)) }
+                    .getOrNull()
+                val status = obj?.optCleanString("status") ?: "http_$code"
+                if (code == 200 && obj != null && obj.optBoolean("ok") && status == "preview") {
+                    if (obj.optString("dialog_id") != request.dialogId || obj.optString("plan_id") != request.planId ||
+                        obj.optInt("plan_revision") != request.revision || obj.has("draft") ||
+                        obj.optJSONArray("baskets")?.length() != 0) {
+                        return ChoicePreview("invalid_preview", "Шлюз вернул другой набор или непонятный ответ. Перенос не выполнен.")
+                    }
+                    val rows = obj.optJSONArray("items") ?: JSONArray()
+                    val expected = request.selections.toSet()
+                    val actual = mutableSetOf<Pair<String, String>>()
+                    val cards = mutableListOf<ChatProductCard>()
+                    for (i in 0 until rows.length()) {
+                        val row = rows.optJSONObject(i) ?: continue
+                        actual.add(row.optString("group_id") to row.optString("option_id"))
+                        cards.add(ChatProductCard.fromJson(row))
+                    }
+                    val total = obj.optInt("merchandise_total_kop", -1)
+                    if (rows.length() != expected.size || cards.size != expected.size || actual != expected || total < 0 ||
+                        cards.any { it.id.isBlank() || it.offerId.isBlank() || it.name.isBlank() || it.unitPriceKop <= 0 }) {
+                        return ChoicePreview("invalid_preview", "Шлюз не подтвердил точный состав набора. Перенос не выполнен.")
+                    }
+                    val warnings = obj.optJSONArray("warnings") ?: JSONArray()
+                    return ChoicePreview(status, obj.optCleanString("reply") ?: "Набор проверен.",
+                        items = cards, merchandiseKop = total,
+                        warnings = (0 until warnings.length()).mapNotNull { warnings.optString(it).ifBlank { null } })
+                }
+                when (status) {
+                    "stale_options", "plan_expired", "revision_conflict" -> ChoicePreview(status,
+                        "Цена, наличие или срок вариантов изменились. Попроси показать варианты снова.")
+                    "budget_exceeded" -> ChoicePreview(status, "Набор не укладывается в бюджет. Попроси новые варианты.")
+                    "in_progress" -> ChoicePreview(status, "Шлюз ещё проверяет этот выбор. Повтори проверку позже.", retryable = true)
+                    else -> if (code >= 500) ChoicePreview(status, "Шлюз временно не отвечает.", retryable = true)
+                        else ChoicePreview(status, "Шлюз не подтвердил набор (HTTP $code). Перенос не выполнен.")
+                }
+            } finally {
+                conn.disconnect()
+            }
+        } catch (_: Exception) {
+            ChoicePreview("retry", "Подтверждение не получено. Повтор безопасно проверит тот же запрос.", retryable = true)
         }
     }
 

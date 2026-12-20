@@ -11,8 +11,8 @@ android {
         applicationId = "ru.playinspirits.yandexedamcp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.6.4"
+        versionCode = 15
+        versionName = "0.6.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -37,6 +37,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".groupedtest"
+        }
         release {
             isMinifyEnabled = false
             val hasReleaseKey = !System.getenv("ANDROID_KEYSTORE_PATH").isNullOrBlank()
