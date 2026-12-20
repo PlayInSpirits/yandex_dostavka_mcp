@@ -196,6 +196,7 @@ class ChatAdapter(
             fun line(value: String, prominent: Boolean = false) = TextView(ctx).apply {
                 text = value
                 textSize = if (prominent) 15f else 13f
+                setTextColor(if (prominent) 0xFF111827.toInt() else 0xFF374151.toInt())
                 if (prominent) setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setPadding(0, dp(8), 0, dp(4))
             }
@@ -211,11 +212,15 @@ class ChatAdapter(
                     val row = LinearLayout(ctx).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                        setPadding(dp(6), dp(3), dp(6), dp(3))
+                        setPadding(dp(8), dp(6), dp(8), dp(6))
                         setBackgroundResource(R.drawable.bg_product_card)
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = dp(6) }
                     }
                     val image = ImageView(ctx).apply {
-                        layoutParams = LinearLayout.LayoutParams(dp(54), dp(54))
+                        layoutParams = LinearLayout.LayoutParams(dp(54), dp(54)).apply { marginEnd = dp(8) }
                         scaleType = ImageView.ScaleType.CENTER_CROP
                         contentDescription = "Открыть фото: ${card.name}"
                         if (!card.imageUrl.isNullOrBlank()) {
@@ -227,10 +232,14 @@ class ChatAdapter(
                     row.addView(image)
                     val details = listOf(card.store, card.formattedWeight(),
                         "${MoneyFormatter.formatKop(card.unitPriceKop)} за уп.")
-                        .filter { it.isNotBlank() }.joinToString(" · ")
+                        .filter { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                        .joinToString(" · ")
                     val button = RadioButton(ctx).apply {
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                         text = "${card.name}\n$details"
+                        textSize = 14f
+                        setTextColor(0xFF111827.toInt())
+                        buttonTintList = android.content.res.ColorStateList.valueOf(0xFF0F766E.toInt())
                         contentDescription = "${group.label}: ${card.name}, $details"
                         isChecked = panel.selected[group.id] == option.id
                         isEnabled = panel.phase == ChoicePhase.CHOOSING
@@ -246,6 +255,8 @@ class ChatAdapter(
                     containerProducts.addView(line(panel.detail ?: "Подтверждение не получено."))
                     containerProducts.addView(Button(ctx).apply {
                         text = "Повторить проверку"
+                        setTextColor(0xFF111827.toInt())
+                        setBackgroundColor(0xFFFCE000.toInt())
                         setOnClickListener { onRetryChoices?.invoke(msg.id) }
                     })
                 }
@@ -288,9 +299,9 @@ class ChatAdapter(
                 }
                 txtName.text = card.name
                 val subParts = listOfNotNull(
-                    card.store.ifBlank { null },
-                    card.formattedWeight().ifBlank { null },
-                    card.promoCondition?.ifBlank { null }
+                    card.store.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) },
+                    card.formattedWeight().takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) },
+                    card.promoCondition?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
                 )
                 txtSub.text = subParts.joinToString(" · ")
 
