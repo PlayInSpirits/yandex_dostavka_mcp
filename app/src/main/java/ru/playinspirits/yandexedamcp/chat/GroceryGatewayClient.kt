@@ -594,8 +594,14 @@ class GroceryGatewayClient internal constructor(
                         return ChoicePreview("invalid_preview", "Шлюз не подтвердил точный состав набора. Перенос не выполнен.")
                     }
                     val warnings = obj.optJSONArray("warnings") ?: JSONArray()
+                    val sbArr = obj.optJSONArray("store_baskets") ?: JSONArray()
+                    val parsedBaskets = mutableListOf<StoreBasket>()
+                    for (i in 0 until sbArr.length()) {
+                        val bObj = sbArr.optJSONObject(i) ?: continue
+                        parsedBaskets.add(StoreBasket.fromJson(bObj))
+                    }
                     return ChoicePreview(status, obj.optCleanString("reply") ?: "Набор проверен.",
-                        items = cards, merchandiseKop = total,
+                        items = cards, storeBaskets = parsedBaskets, merchandiseKop = total,
                         warnings = (0 until warnings.length()).mapNotNull { warnings.optString(it).ifBlank { null } })
                 }
                 when (status) {

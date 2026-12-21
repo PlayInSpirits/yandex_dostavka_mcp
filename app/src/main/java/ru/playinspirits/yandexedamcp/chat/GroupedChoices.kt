@@ -157,6 +157,7 @@ data class ChoicePreview(
     val detail: String,
     val retryable: Boolean = false,
     val items: List<ChatProductCard> = emptyList(),
+    val storeBaskets: List<StoreBasket> = emptyList(),
     val merchandiseKop: Int? = null,
     val warnings: List<String> = emptyList()
 )

@@ -252,9 +252,10 @@ class ChatAdapter(
                     }
                     val weight = card.formattedWeight()
                     val showWeight = weight.isNotBlank() && !card.name.lowercase().contains(weight.lowercase())
+                    val storesHint = if (card.storesCount > 1) "в ${card.storesCount} магазинах" else null
                     val metaText = listOfNotNull(
-                        card.store.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) },
-                        weight.takeIf { showWeight }
+                        weight.takeIf { showWeight },
+                        storesHint
                     ).joinToString(" · ")
                     val txtMeta = TextView(ctx).apply {
                         text = metaText
@@ -262,8 +263,15 @@ class ChatAdapter(
                         setTextColor(0xFF6B7280.toInt())
                         setPadding(0, dp(2), 0, dp(2))
                     }
+                    val minKop = card.minPriceKop ?: card.unitPriceKop
+                    val maxKop = card.maxPriceKop ?: card.unitPriceKop
+                    val priceLabel = if (maxKop > minKop) {
+                        "от ${MoneyFormatter.formatKop(minKop)} до ${MoneyFormatter.formatKop(maxKop)}"
+                    } else {
+                        MoneyFormatter.formatKop(minKop)
+                    }
                     val txtPrice = TextView(ctx).apply {
-                        text = MoneyFormatter.formatKop(card.unitPriceKop)
+                        text = priceLabel
                         textSize = 15f
                         setTextColor(0xFF111827.toInt())
                         setTypeface(typeface, android.graphics.Typeface.BOLD)

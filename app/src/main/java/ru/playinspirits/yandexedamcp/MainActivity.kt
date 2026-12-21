@@ -622,11 +622,23 @@ class MainActivity : AppCompatActivity() {
                 if (active.phase != ChoicePhase.SUBMITTING || active.key != request.idempotencyKey ||
                     active.plan.planId != request.planId) return@post
                 messages[updatedIndex] = if (outcome.status == "preview") {
-                    val sum = outcome.merchandiseKop?.let(MoneyFormatter::formatKop)
-                    val note = sum?.let { "\nТовары: $it, без доставки и сборов." }.orEmpty()
-                    previous.copy(text = "${outcome.detail}$note\nВ Яндекс Еду ничего не перенесено.",
-                        choicePanel = null, products = outcome.items, baskets = emptyList(),
-                        isChoicePreview = true, warnings = outcome.warnings)
+                    if (outcome.storeBaskets.isNotEmpty()) {
+                        previous.copy(
+                            text = outcome.detail,
+                            choicePanel = null,
+                            products = emptyList(),
+                            baskets = outcome.storeBaskets,
+                            selectedBasketIndex = 0,
+                            isChoicePreview = false,
+                            warnings = outcome.warnings
+                        )
+                    } else {
+                        val sum = outcome.merchandiseKop?.let(MoneyFormatter::formatKop)
+                        val note = sum?.let { "\nТовары: $it, без доставки и сборов." }.orEmpty()
+                        previous.copy(text = "${outcome.detail}$note\nВ Яндекс Еду ничего не перенесено.",
+                            choicePanel = null, products = outcome.items, baskets = emptyList(),
+                            isChoicePreview = true, warnings = outcome.warnings)
+                    }
                 } else {
                     val phase = when {
                         outcome.retryable -> ChoicePhase.RETRYABLE

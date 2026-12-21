@@ -134,7 +134,10 @@ data class ChatProductCard(
     val unit: String,
     val imageUrl: String?,
     val productUrl: String?,
-    val promoCondition: String?
+    val promoCondition: String?,
+    val minPriceKop: Int? = null,
+    val maxPriceKop: Int? = null,
+    val storesCount: Int = 1
 ) {
     val lineTotalKop: Int
         get() = unitPriceKop * packs
@@ -174,6 +177,9 @@ data class ChatProductCard(
             .put("image_url", imageUrl ?: JSONObject.NULL)
             .put("product_url", productUrl ?: JSONObject.NULL)
             .put("promo_condition", promoCondition ?: JSONObject.NULL)
+            .put("min_price_kop", minPriceKop ?: JSONObject.NULL)
+            .put("max_price_kop", maxPriceKop ?: JSONObject.NULL)
+            .put("stores_count", storesCount)
     }
 
     companion object {
@@ -190,7 +196,10 @@ data class ChatProductCard(
                 unit = obj.optString("unit", "pcs"),
                 imageUrl = obj.optCleanString("image_url"),
                 productUrl = obj.optCleanString("product_url"),
-                promoCondition = obj.optCleanString("promo_condition")
+                promoCondition = obj.optCleanString("promo_condition"),
+                minPriceKop = if (!obj.has("min_price_kop") || obj.isNull("min_price_kop")) null else obj.optInt("min_price_kop"),
+                maxPriceKop = if (!obj.has("max_price_kop") || obj.isNull("max_price_kop")) null else obj.optInt("max_price_kop"),
+                storesCount = obj.optInt("stores_count", 1).coerceAtLeast(1)
             )
         }
     }
