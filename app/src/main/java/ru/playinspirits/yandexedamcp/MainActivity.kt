@@ -98,6 +98,7 @@ class MainActivity : AppCompatActivity() {
 
     private val gatewayClient = GroceryGatewayClient()
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val updateExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val messages = mutableListOf<ChatMessage>()
@@ -105,6 +106,13 @@ class MainActivity : AppCompatActivity() {
     private var voiceBaseText: String = ""
     private var autoClearRunnable: Runnable? = null
     private var latestChatTurnId: String? = null
+    private var isChatRequestInFlight: Boolean = false
+
+    private fun setSendInFlight(inFlight: Boolean) {
+        isChatRequestInFlight = inFlight
+        btnSend.isEnabled = !inFlight
+        btnSend.alpha = if (inFlight) 0.5f else 1f
+    }
 
     private fun appendTransferLog(line: String) {
         if (transferLogs.size >= 100) transferLogs.removeFirst()
@@ -167,7 +175,7 @@ class MainActivity : AppCompatActivity() {
         AppUpdater.checkAndAutoUpdate(
             context = applicationContext,
             currentVersion = BuildConfig.VERSION_NAME,
-            executor = ioExecutor,
+            executor = updateExecutor,
             mainHandler = mainHandler,
             callback = object : AppUpdater.Callback {
                 override fun onProgress(statusText: String, percent: Int, indeterminate: Boolean) {
@@ -337,10 +345,14 @@ class MainActivity : AppCompatActivity() {
         chatAdapter = ChatAdapter(
             messages = messages,
             onTransferBasket = { basket -> confirmAndTransferBasket(basket) },
-            onDialogInteraction = { interactedBasket ->
+            onDialogInteraction = { interactedBasket, mutateDraft ->
                 cancelForegroundAutoClearTimer()
                 lifecycleManager.onUserContinuedDialog()
-                val updatedDraft = interactedBasket?.items?.map { DraftItem.fromProductCard(it) }
+                val updatedDraft = if (mutateDraft) {
+                    interactedBasket?.items?.map { DraftItem.fromProductCard(it) }
+                } else {
+                    null
+                }
                 lifecycleManager.updateDialogContent(
                     messages = messages,
                     draftItems = updatedDraft,
@@ -434,6 +446,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnSend.setOnClickListener {
+            if (isChatRequestInFlight) return@setOnClickListener
             if (voiceController.state == VoskVoiceInputController.State.LISTENING) {
                 voiceController.stopListening()
             }
@@ -482,6 +495,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun sendChatMessage(text: String) {
+        if (isChatRequestInFlight) return
+        setSendInFlight(true)
         // Any user message cancels post-transfer auto-clear timer immediately.
         cancelForegroundAutoClearTimer()
         lifecycleManager.onUserContinuedDialog()
@@ -524,7 +539,11 @@ class MainActivity : AppCompatActivity() {
                 groupedChoices = grouped
             )
             mainHandler.post {
-                if (isDestroyed || isFinishing || lifecycleManager.state().dialogId != requestDialogId) {
+                if (isDestroyed || isFinishing) return@post
+                if (latestChatTurnId == loadingId) {
+                    setSendInFlight(false)
+                }
+                if (lifecycleManager.state().dialogId != requestDialogId) {
                     return@post
                 }
                 val idx = messages.indexOfFirst { it.id == loadingId }
@@ -539,6 +558,7 @@ class MainActivity : AppCompatActivity() {
                     text = if (skipPlan) "Эти варианты относятся к предыдущему запросу и больше недоступны."
                         else resp.reply.ifBlank { "Готово." },
                     warnings = resp.warnings,
+                    missingItems = if (resp.ok) resp.missingItems else emptyList(),
                     baskets = if (resp.ok && !grouped) resp.baskets else emptyList(),
                     products = if (resp.ok) resp.products else emptyList(),
                     choicePanel = chooseHere?.let { ChoicePanel.new(it, cfg) }
@@ -630,6 +650,7 @@ class MainActivity : AppCompatActivity() {
                             baskets = outcome.storeBaskets,
                             selectedBasketIndex = 0,
                             isChoicePreview = false,
+                            isFinalizePreview = true,
                             warnings = outcome.warnings
                         )
                     } else {
@@ -662,6 +683,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun clearDialogHistory() {
+        latestChatTurnId = null
+        setSendInFlight(false)
         lifecycleManager.clearManually()
         resetUiToWelcome()
         flushPendingServerClearAsync()
@@ -696,7 +719,7 @@ class MainActivity : AppCompatActivity() {
         val request = TransferCartRequest(
             storeName = basket.store,
             placeSlug = placeSlug,
-            targetAddress = ProductCatalog.TARGET_ADDRESS,
+            targetAddress = transferEngine.lastAddressText.orEmpty(),
             items = transferItems
         )
         transferLogs.clear()
@@ -948,5 +971,6 @@ class MainActivity : AppCompatActivity() {
         voiceController.release()
         transferEngine.cancel()
         ioExecutor.shutdownNow()
+        updateExecutor.shutdownNow()
     }
 }

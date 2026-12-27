@@ -70,7 +70,8 @@ class CartTransferEngine(
         }
 
         listener.onLog("=== СТАРТ ПЕРЕНОСА v${BuildConfig.VERSION_NAME} (${request.items.size} товаров) ===")
-        listener.onLog("Адрес: ${request.targetAddress} | Магазин: ${request.storeName} (${request.placeSlug})")
+        val addressLabel = request.targetAddress.ifBlank { lastAddressText ?: "текущий адрес в Яндекс Еде" }
+        listener.onLog("Адрес: $addressLabel | Магазин: ${request.storeName} (${request.placeSlug})")
         currentIndex = -1
         clicksForCurrentItem = 0
         processNextItem()

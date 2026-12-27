@@ -17,7 +17,7 @@ import ru.playinspirits.yandexedamcp.R
 class ChatAdapter(
     private val messages: MutableList<ChatMessage>,
     private val onTransferBasket: (StoreBasket) -> Unit,
-    private val onDialogInteraction: ((StoreBasket?) -> Unit)? = null,
+    private val onDialogInteraction: ((StoreBasket?, Boolean) -> Unit)? = null,
     private val onChooseOption: ((String, String, String) -> Unit)? = null,
     private val onRetryChoices: ((String) -> Unit)? = null
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -67,9 +67,10 @@ class ChatAdapter(
 
         fun bind(msg: ChatMessage) {
             txtMessage.text = msg.text
-            if (msg.warnings.isNotEmpty()) {
+            val warningLines = WarningFormatter.formatWarningLines(msg.warnings, msg.missingItems)
+            if (warningLines.isNotEmpty()) {
                 txtWarnings.visibility = View.VISIBLE
-                txtWarnings.text = msg.warnings.joinToString("\n") { "⚠ $it" }
+                txtWarnings.text = warningLines.joinToString("\n") { "⚠ $it" }
             } else {
                 txtWarnings.visibility = View.GONE
             }
@@ -127,7 +128,8 @@ class ChatAdapter(
                         msg.selectedBasketIndex = idx
                         renderStoreChips(msg)
                         renderBasket(msg, msg.baskets[idx])
-                        onDialogInteraction?.invoke(msg.baskets[idx])
+                        val mutateDraft = !msg.isFinalizePreview && !msg.isChoicePreview
+                        onDialogInteraction?.invoke(msg.baskets[idx], mutateDraft)
                     }
                 }
                 containerStoreChips.addView(chip)
@@ -138,7 +140,8 @@ class ChatAdapter(
             renderProductCards(basket.items) {
                 updateBasketFooter(msg, basket)
                 renderStoreChips(msg)
-                onDialogInteraction?.invoke(basket)
+                val mutateDraft = !msg.isFinalizePreview && !msg.isChoicePreview
+                onDialogInteraction?.invoke(basket, mutateDraft)
             }
             containerBasketFooter.visibility = View.VISIBLE
             updateBasketFooter(msg, basket)
@@ -148,13 +151,25 @@ class ChatAdapter(
         private fun updateBasketFooter(msg: ChatMessage, basket: StoreBasket) {
             val sub = basket.dynamicSubtotalKop()
             val confirmedTotal = basket.dynamicConfirmedTotalKop()
-            txtBasketTotal.text = if (confirmedTotal != null) {
-                "Итого в «${basket.store}»: ${MoneyFormatter.formatKop(confirmedTotal)} (с доставкой)"
+            val estTotal = basket.dynamicEstimatedTotalKop()
+            val metaParts = mutableListOf<String>()
+
+            if (confirmedTotal != null) {
+                txtBasketTotal.text = "Итого в «${basket.store}»: ${MoneyFormatter.formatKop(confirmedTotal)} (с доставкой)"
+                if (basket.deliveryKop != null && basket.feesKop != null) {
+                    metaParts.add("Доставка ${MoneyFormatter.formatKop(basket.deliveryKop)} · сбор ${MoneyFormatter.formatKop(basket.feesKop)}")
+                }
+            } else if (basket.deliveryKop != null && estTotal != null) {
+                val subWithDelivery = sub + basket.deliveryKop
+                val estFee = basket.dynamicEstimatedFeesKop()
+                txtBasketTotal.text = "В «${basket.store}»: ${MoneyFormatter.formatKop(subWithDelivery)} (с доставкой)"
+                metaParts.add("Доставка ${MoneyFormatter.formatKop(basket.deliveryKop)}")
+                metaParts.add("Сбор ~5%: ~${MoneyFormatter.formatKop(estFee)} (29–99 ₽)")
+                metaParts.add("Ориентир: ~${MoneyFormatter.formatKop(estTotal)}")
             } else {
-                "Товары в «${basket.store}»: ${MoneyFormatter.formatKop(sub)}"
+                txtBasketTotal.text = "Товары в «${basket.store}»: ${MoneyFormatter.formatKop(sub)}"
             }
 
-            val metaParts = mutableListOf<String>()
             val rem = basket.dynamicRemainingBudgetKop()
             if (basket.budgetKop != null && rem != null) {
                 if (rem >= 0) {
@@ -164,10 +179,10 @@ class ChatAdapter(
                 }
             }
             val alreadyWarnedDelivery = msg.warnings.any { w ->
-                val low = w.lowercase()
+                val low = WarningFormatter.formatWarning(w).lowercase()
                 low.contains("доставк") || low.contains("сбор")
             }
-            if (confirmedTotal == null && !alreadyWarnedDelivery) {
+            if (confirmedTotal == null && basket.deliveryKop == null && !alreadyWarnedDelivery) {
                 metaParts.add("Доставка и сборы уточняются в Яндекс Еде")
             }
             txtBasketMeta.text = metaParts.joinToString(" · ")

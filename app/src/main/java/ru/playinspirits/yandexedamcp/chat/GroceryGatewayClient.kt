@@ -146,7 +146,15 @@ class GroceryGatewayClient internal constructor(
                     }
                 }
             }
-            return "Подключено ($tlsTag$providerTag) · ${health.products} товаров"
+            val budgetPart = if (selectedProvider == AiProvider.GEMINI) {
+                health.budget?.takeIf { it.dailyRequestsLimit > 0 }?.let { b ->
+                    val remaining = (b.dailyRequestsLimit - b.dailyRequestsUsed).coerceAtLeast(0)
+                    " · лимит $remaining/${b.dailyRequestsLimit}"
+                }.orEmpty()
+            } else {
+                ""
+            }
+            return "Подключено ($tlsTag$providerTag) · ${health.products} товаров$budgetPart"
         }
 
         fun formatDialogHealthCheck(
@@ -166,8 +174,16 @@ class GroceryGatewayClient internal constructor(
                 !info.reason.isNullOrBlank() -> "${selectedProvider.displayLabel}: ${info.reason}"
                 else -> "${selectedProvider.displayLabel} не настроен на шлюзе"
             }
+            val budgetDesc = if (selectedProvider == AiProvider.GEMINI) {
+                health.budget?.takeIf { it.dailyRequestsLimit > 0 }?.let { b ->
+                    val remaining = (b.dailyRequestsLimit - b.dailyRequestsUsed).coerceAtLeast(0)
+                    " · остаток Gemini: $remaining/${b.dailyRequestsLimit} запр."
+                }.orEmpty()
+            } else {
+                ""
+            }
             val tokenHint = if (!hasToken) " · укажите Bearer-токен" else ""
-            return "Шлюз OK · $providerDesc · ${health.products} товаров$tokenHint"
+            return "Шлюз OK · $providerDesc · ${health.products} товаров$budgetDesc$tokenHint"
         }
 
         private fun certSha256Hex(cert: X509Certificate): String {

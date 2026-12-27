@@ -213,10 +213,21 @@ data class StoreBasket(
     val feesKop: Int?,
     val budgetKop: Int?,
     val unknownFields: List<String>,
-    val items: MutableList<ChatProductCard>
+    val items: MutableList<ChatProductCard>,
+    val estimatedFeesKop: Int? = null,
+    val estimatedTotalKop: Int? = null
 ) {
     /** Dynamically calculated subtotal in exact integer kopecks whenever quantities change. */
     fun dynamicSubtotalKop(): Int = items.sumOf { it.lineTotalKop }
+
+    /** Reference Yandex Eda service fee estimate (~5%, clamped 29..99 RUB) matching server logic. */
+    fun dynamicEstimatedFeesKop(): Int {
+        if (feesKop != null) return feesKop
+        val sub = dynamicSubtotalKop()
+        if (sub <= 0) return estimatedFeesKop ?: 0
+        val raw = (sub * 500 + 5000) / 10000
+        return raw.coerceIn(2900, 9900)
+    }
 
     /** Exact total only when delivery & fees are confirmed; null otherwise (never fabricated). */
     fun dynamicConfirmedTotalKop(): Int? {
@@ -224,9 +235,15 @@ data class StoreBasket(
         return dynamicSubtotalKop() + deliveryKop + feesKop
     }
 
+    /** Estimated total when delivery is confirmed but service fee is not yet confirmed. */
+    fun dynamicEstimatedTotalKop(): Int? {
+        val del = deliveryKop ?: return null
+        return dynamicSubtotalKop() + del + dynamicEstimatedFeesKop()
+    }
+
     fun dynamicRemainingBudgetKop(): Int? {
         val b = budgetKop ?: return null
-        val known = dynamicConfirmedTotalKop() ?: dynamicSubtotalKop()
+        val known = dynamicConfirmedTotalKop() ?: (deliveryKop?.let { dynamicSubtotalKop() + it } ?: dynamicSubtotalKop())
         return b - known
     }
 
@@ -241,6 +258,8 @@ data class StoreBasket(
             .put("place_slug", placeSlug)
             .put("delivery_kop", deliveryKop ?: JSONObject.NULL)
             .put("fees_kop", feesKop ?: JSONObject.NULL)
+            .put("estimated_fees_kop", estimatedFeesKop ?: JSONObject.NULL)
+            .put("estimated_total_kop", estimatedTotalKop ?: JSONObject.NULL)
             .put("budget_kop", budgetKop ?: JSONObject.NULL)
             .put("unknown_fields", unkArr)
             .put("items", itemsArr)
@@ -267,7 +286,9 @@ data class StoreBasket(
                 feesKop = if (!obj.has("fees_kop") || obj.isNull("fees_kop")) null else obj.optInt("fees_kop"),
                 budgetKop = if (!obj.has("budget_kop") || obj.isNull("budget_kop")) null else obj.optInt("budget_kop"),
                 unknownFields = unk,
-                items = items
+                items = items,
+                estimatedFeesKop = if (!obj.has("estimated_fees_kop") || obj.isNull("estimated_fees_kop")) null else obj.optInt("estimated_fees_kop"),
+                estimatedTotalKop = if (!obj.has("estimated_total_kop") || obj.isNull("estimated_total_kop")) null else obj.optInt("estimated_total_kop")
             )
         }
     }
@@ -278,16 +299,20 @@ data class ChatMessage(
     val isUser: Boolean,
     val text: String,
     val warnings: List<String> = emptyList(),
+    val missingItems: List<String> = emptyList(),
     val baskets: List<StoreBasket> = emptyList(),
     val products: List<ChatProductCard> = emptyList(),
     var selectedBasketIndex: Int = 0,
     val isLoading: Boolean = false,
     val choicePanel: ChoicePanel? = null,
-    val isChoicePreview: Boolean = false
+    val isChoicePreview: Boolean = false,
+    val isFinalizePreview: Boolean = false
 ) {
     fun toJson(): JSONObject {
         val warningsArr = JSONArray()
         warnings.forEach { warningsArr.put(it) }
+        val missingArr = JSONArray()
+        missingItems.forEach { missingArr.put(it) }
         val basketsArr = JSONArray()
         baskets.forEach { basketsArr.put(it.toJson()) }
         val productsArr = JSONArray()
@@ -297,11 +322,13 @@ data class ChatMessage(
             .put("is_user", isUser)
             .put("text", text)
             .put("warnings", warningsArr)
+            .put("missing_items", missingArr)
             .put("baskets", basketsArr)
             .put("products", productsArr)
             .put("selected_basket_index", selectedBasketIndex)
             .put("choice_panel", choicePanel?.toJson() ?: JSONObject.NULL)
             .put("is_choice_preview", isChoicePreview)
+            .put("is_finalize_preview", isFinalizePreview)
     }
 
     companion object {
@@ -311,6 +338,12 @@ data class ChatMessage(
             for (i in 0 until warningsArr.length()) {
                 val w = warningsArr.optString(i, "")
                 if (w.isNotBlank()) warnings.add(w)
+            }
+            val missingArr = obj.optJSONArray("missing_items") ?: JSONArray()
+            val missingItems = mutableListOf<String>()
+            for (i in 0 until missingArr.length()) {
+                val m = missingArr.optString(i, "")
+                if (m.isNotBlank()) missingItems.add(m)
             }
             val basketsArr = obj.optJSONArray("baskets") ?: JSONArray()
             val baskets = mutableListOf<StoreBasket>()
@@ -330,14 +363,73 @@ data class ChatMessage(
                 isUser = isUser,
                 text = obj.optString("text", ""),
                 warnings = warnings,
+                missingItems = missingItems,
                 baskets = baskets,
                 products = products,
                 selectedBasketIndex = safeSelIdx,
                 isLoading = false,
                 choicePanel = obj.optJSONObject("choice_panel")?.let { ChoicePanel.fromStorage(it) },
-                isChoicePreview = obj.optBoolean("is_choice_preview", false)
+                isChoicePreview = obj.optBoolean("is_choice_preview", false),
+                isFinalizePreview = obj.optBoolean("is_finalize_preview", false)
             )
         }
+    }
+}
+
+object WarningFormatter {
+    fun formatWarning(raw: String): String {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return ""
+        return when {
+            clean == "split_basket" -> "Корзина разделена между несколькими магазинами"
+            clean == "delivery_fees_unconfirmed" -> "Доставка и сервисный сбор не подтверждены — проверьте в Яндекс Еде"
+            clean == "quote_unavailable" -> "Расчёт стоимости сейчас недоступен"
+            clean == "unconfirmed_promos" -> "Скидки и акции не подтверждены"
+            clean == "mixed_areas" -> "Товары из разных районов или филиалов"
+            clean == "nothing_requested" -> "Список покупок пуст"
+            clean == "basket_not_built" -> "Не удалось собрать корзину"
+            clean == "response_truncated" -> "Ответ сокращён из-за большого объёма"
+            clean == "response_too_large" -> "Ответ слишком большой для отображения"
+            clean == "budget_limit_reached" -> "Достигнут дневной лимит запросов Gemini API"
+            clean == "provider_unconfigured" -> "Выбранный провайдер ИИ не настроен на шлюзе"
+            clean == "api_error" -> "Ошибка обращения к ИИ через шлюз"
+            clean.startsWith("below_store_minimum:") -> {
+                val parts = clean.split(":")
+                val store = parts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "магазине"
+                val minKop = parts.getOrNull(2)?.toIntOrNull()
+                if (minKop != null) {
+                    "Сумма ниже минимального заказа в «$store» (${MoneyFormatter.formatKop(minKop)})"
+                } else {
+                    "Сумма ниже минимального заказа в «$store»"
+                }
+            }
+            clean.startsWith("duplicate_offer_merged:") -> "Повторяющийся товар объединён"
+            clean.startsWith("stale_observation_allowed:") -> "Используются не самые свежие данные о цене"
+            clean.startsWith("stock_unverified:") -> "Наличие товара не подтверждено"
+            else -> clean
+        }
+    }
+
+    fun formatWarningLines(warnings: List<String>, missingItems: List<String>): List<String> {
+        val lines = mutableListOf<String>()
+        val seen = mutableSetOf<String>()
+        for (w in warnings) {
+            val formatted = formatWarning(w)
+            if (formatted.isNotBlank() && seen.add(formatted)) {
+                lines.add(formatted)
+            }
+        }
+        val cleanMissing = missingItems.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (cleanMissing.isNotEmpty()) {
+            val alreadyMentioned = lines.any { line ->
+                val low = line.lowercase()
+                low.startsWith("не найдено:") || low.startsWith("нет вариантов для:")
+            }
+            if (!alreadyMentioned) {
+                lines.add("Не найдено: ${cleanMissing.joinToString(", ")}")
+            }
+        }
+        return lines
     }
 }
 

@@ -55,7 +55,7 @@ data class TransferCartItem(
 data class TransferCartRequest(
     val storeName: String,
     val placeSlug: String,
-    val targetAddress: String,
+    val targetAddress: String = "",
     val items: List<TransferCartItem>
 ) {
     val storeUrl: String

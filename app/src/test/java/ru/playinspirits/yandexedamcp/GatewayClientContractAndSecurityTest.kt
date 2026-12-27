@@ -179,10 +179,15 @@ class GatewayClientContractAndSecurityTest {
         val geminiPill = GroceryGatewayClient.formatHealthStatusPill(health, AiProvider.GEMINI)
         assertTrue(geminiPill.contains("Gemini API"))
         assertTrue(geminiPill.contains("gemini-3.5-flash-lite"))
+        assertTrue(geminiPill.contains("лимит 97/100"))
         assertFalse(geminiPill.lowercase().contains("antigravity"))
+
+        val dialogCheck = GroceryGatewayClient.formatDialogHealthCheck(health, AiProvider.GEMINI, hasToken = true)
+        assertTrue(dialogCheck.contains("остаток Gemini: 97/100 запр."))
 
         val localPill = GroceryGatewayClient.formatHealthStatusPill(health, AiProvider.LOCAL)
         assertTrue(localPill.contains("Локальная LLM не настроена"))
+        assertFalse(localPill.contains("лимит 97/100"))
         assertFalse(localPill.lowercase().contains("antigravity"))
     }
 
