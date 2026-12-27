@@ -55,19 +55,9 @@ class CartTransferEngine(
 
         activeRequest = request
         itemStatuses.clear()
+        confirmedQuantities.clear()
         request.items.forEach { itemStatuses[it.productId] = ItemTransferStatus.PENDING }
         lastPlaceSlug = request.placeSlug
-
-        val allAlreadyConfirmed = request.items.all { item ->
-            (confirmedQuantities[item.productId] ?: 0) >= item.quantity
-        }
-        if (allAlreadyConfirmed) {
-            listener.onLog(
-                "Все ${request.items.size} товаров уже подтверждены в этой сессии — повторное добавление заблокировано."
-            )
-            startActualCartVerification(request)
-            return
-        }
 
         listener.onLog("=== СТАРТ ПЕРЕНОСА v${BuildConfig.VERSION_NAME} (${request.items.size} товаров) ===")
         val addressLabel = request.targetAddress.ifBlank { lastAddressText ?: "текущий адрес в Яндекс Еде" }

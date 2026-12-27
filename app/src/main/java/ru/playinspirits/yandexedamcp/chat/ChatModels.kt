@@ -241,6 +241,15 @@ data class StoreBasket(
         return dynamicSubtotalKop() + del + dynamicEstimatedFeesKop()
     }
 
+    /** Store chip label showing confirmed or estimated total (including delivery and ~5% fee) when available. */
+    fun formatChipLabel(): String {
+        val confirmed = dynamicConfirmedTotalKop()
+        if (confirmed != null) return "$store · ${MoneyFormatter.formatKop(confirmed)}"
+        val est = if (deliveryKop != null) dynamicEstimatedTotalKop() else null
+        if (est != null) return "$store · ~${MoneyFormatter.formatKop(est)}"
+        return "$store · ${MoneyFormatter.formatKop(dynamicSubtotalKop())}"
+    }
+
     fun dynamicRemainingBudgetKop(): Int? {
         val b = budgetKop ?: return null
         val known = dynamicConfirmedTotalKop() ?: (deliveryKop?.let { dynamicSubtotalKop() + it } ?: dynamicSubtotalKop())

@@ -110,7 +110,7 @@ class ChatAdapter(
             val ctx = itemView.context
             msg.baskets.forEachIndexed { idx, basket ->
                 val chip = TextView(ctx).apply {
-                    text = "${basket.store} · ${MoneyFormatter.formatKop(basket.dynamicSubtotalKop())}"
+                    text = basket.formatChipLabel()
                     textSize = 13f
                     setTextColor(0xFF111827.toInt())
                     setPadding(28, 14, 28, 14)
@@ -160,12 +160,11 @@ class ChatAdapter(
                     metaParts.add("Доставка ${MoneyFormatter.formatKop(basket.deliveryKop)} · сбор ${MoneyFormatter.formatKop(basket.feesKop)}")
                 }
             } else if (basket.deliveryKop != null && estTotal != null) {
-                val subWithDelivery = sub + basket.deliveryKop
                 val estFee = basket.dynamicEstimatedFeesKop()
-                txtBasketTotal.text = "В «${basket.store}»: ${MoneyFormatter.formatKop(subWithDelivery)} (с доставкой)"
-                metaParts.add("Доставка ${MoneyFormatter.formatKop(basket.deliveryKop)}")
-                metaParts.add("Сбор ~5%: ~${MoneyFormatter.formatKop(estFee)} (29–99 ₽)")
-                metaParts.add("Ориентир: ~${MoneyFormatter.formatKop(estTotal)}")
+                txtBasketTotal.text = "В «${basket.store}»: ~${MoneyFormatter.formatKop(estTotal)} (ориентир)"
+                metaParts.add(
+                    "Товары ${MoneyFormatter.formatKop(sub)} + доставка ${MoneyFormatter.formatKop(basket.deliveryKop)} + сбор ~5% (~${MoneyFormatter.formatKop(estFee)}, 29–99 ₽)"
+                )
             } else {
                 txtBasketTotal.text = "Товары в «${basket.store}»: ${MoneyFormatter.formatKop(sub)}"
             }
@@ -243,7 +242,9 @@ class ChatAdapter(
                     }
                     val image = ImageView(ctx).apply {
                         layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginEnd = dp(10) }
-                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        setBackgroundColor(0xFFF3F4F6.toInt())
+                        setPadding(dp(2), dp(2), dp(2), dp(2))
+                        scaleType = ImageView.ScaleType.FIT_CENTER
                         contentDescription = "Открыть фото: ${card.name}"
                         if (!card.imageUrl.isNullOrBlank()) {
                             setOnClickListener { openPhoto(card) }

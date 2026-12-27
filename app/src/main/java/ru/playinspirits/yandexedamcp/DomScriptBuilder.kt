@@ -655,12 +655,24 @@ object DomScriptBuilder {
               var clean = (txt || '').replace(/\s+/g, ' ');
               var mDel = clean.match(/доставка[^0-9₽]{0,24}(\d[\d\s\u00a0]*\s*₽|бесплатно)/i);
               var mFee = clean.match(/(?:работа\s+сервиса|сервисный\s+сбор)[^0-9₽]{0,24}(\d[\d\s\u00a0]*\s*₽)/i);
-              var mTot = clean.match(/(?:итого|к\s+оплате)[^0-9₽]{0,24}(\d[\d\s\u00a0]*\s*₽)/i);
-              if (!mDel && !mFee && !mTot) return null;
+              var mTot = clean.match(/(?:итого|к\s+оплате)\s*[:—-]?\s*(\d[\d\s\u00a0]*\s*₽)/i);
+              function parseRubNum(s) {
+                if (!s) return null;
+                var digits = String(s).replace(/[^\d]/g, '');
+                return digits ? parseInt(digits, 10) : null;
+              }
+              var delVal = mDel ? mDel[1].trim() : null;
+              var feeVal = mFee ? mFee[1].trim() : null;
+              var totVal = mTot ? mTot[1].trim() : null;
+              if (totVal && delVal && parseRubNum(totVal) !== null && parseRubNum(totVal) === parseRubNum(delVal) &&
+                  !/к\s+оплате\s*[:—-]?\s*\d/i.test(mTot[0])) {
+                totVal = null;
+              }
+              if (!delVal && !feeVal && !totVal) return null;
               return {
-                delivery: mDel ? mDel[1].trim() : null,
-                serviceFee: mFee ? mFee[1].trim() : null,
-                total: mTot ? mTot[1].trim() : null
+                delivery: delVal,
+                serviceFee: feeVal,
+                total: totVal
               };
             }
 

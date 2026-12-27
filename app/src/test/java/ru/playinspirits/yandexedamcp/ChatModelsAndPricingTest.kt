@@ -158,4 +158,25 @@ class ChatModelsAndPricingTest {
         assertEquals(5000, parsed.baskets[0].estimatedFeesKop)
         assertEquals(119900, parsed.baskets[0].estimatedTotalKop)
     }
+
+    @Test
+    fun storeBasketChipLabelShowsConfirmedOrEstimatedTotalWhenDeliveryKnown() {
+        val item = ChatProductCard(
+            id = "p1", offerId = "o1", name = "Стейк", store = "Магнит",
+            storePoint = "magnit", unitPriceKop = 43200, packs = 1,
+            amount = 200, unit = "g", imageUrl = null, productUrl = null, promoCondition = null
+        )
+        val confirmed = StoreBasket(
+            store = "Магнит", isSplit = false, placeSlug = "magnit",
+            deliveryKop = 5900, feesKop = 2900, budgetKop = null,
+            unknownFields = emptyList(), items = mutableListOf(item)
+        )
+        assertEquals("Магнит · 520 ₽", confirmed.formatChipLabel())
+
+        val deliveryOnly = confirmed.copy(feesKop = null, unknownFields = listOf("fees"))
+        assertEquals("Магнит · ~520 ₽", deliveryOnly.formatChipLabel())
+
+        val goodsOnly = confirmed.copy(deliveryKop = null, feesKop = null, unknownFields = listOf("delivery", "fees"))
+        assertEquals("Магнит · 432 ₽", goodsOnly.formatChipLabel())
+    }
 }

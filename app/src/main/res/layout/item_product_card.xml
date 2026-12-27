@@ -14,7 +14,8 @@
         android:layout_height="56dp"
         android:background="#F3F4F6"
         android:contentDescription="Фото товара"
-        android:scaleType="centerCrop" />
+        android:padding="2dp"
+        android:scaleType="fitCenter" />
 
     <LinearLayout
         android:layout_width="0dp"

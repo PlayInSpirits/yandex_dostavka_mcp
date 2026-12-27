@@ -11,8 +11,8 @@ android {
         applicationId = "ru.playinspirits.yandexedamcp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "0.6.9"
+        versionCode = 20
+        versionName = "0.6.10"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
