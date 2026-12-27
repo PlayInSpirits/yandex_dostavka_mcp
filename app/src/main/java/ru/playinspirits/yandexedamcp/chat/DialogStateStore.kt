@@ -58,7 +58,7 @@ class DialogStateStore(
             for (i in 0 until msgArr.length()) {
                 val obj = msgArr.optJSONObject(i) ?: continue
                 val msg = ChatMessage.fromJson(obj)
-                if (msg.text.isNotBlank() || msg.baskets.isNotEmpty() || msg.products.isNotEmpty()) {
+                if (msg.text.isNotBlank() || msg.baskets.isNotEmpty() || msg.products.isNotEmpty() || msg.choicePanel != null) {
                     messages.add(msg)
                 }
             }

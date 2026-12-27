@@ -483,12 +483,23 @@ class MainActivity : AppCompatActivity() {
             .apply()
     }
 
-    private fun refreshGatewayStatus() {
+    private fun refreshGatewayStatus(quiet: Boolean = false) {
         val cfg = loadGatewayConfig()
-        txtStatusSubtitle.text = "Подключение к ${cfg.baseUrl}..."
+        if (!quiet) {
+            txtStatusSubtitle.setTextColor(0xFF475569.toInt())
+            txtStatusSubtitle.text = "Подключение к ${cfg.baseUrl}..."
+        }
         ioExecutor.execute {
             val health = gatewayClient.checkHealth(cfg)
             mainHandler.post {
+                val ready = health.ok && health.providerInfo(cfg.aiProvider).available
+                txtStatusSubtitle.setTextColor(
+                    when {
+                        !health.ok -> 0xFFB91C1C.toInt()
+                        ready -> 0xFF065F46.toInt()
+                        else -> 0xFF92400E.toInt()
+                    }
+                )
                 txtStatusSubtitle.text = GroceryGatewayClient.formatHealthStatusPill(health, cfg.aiProvider)
             }
         }
@@ -583,6 +594,7 @@ class MainActivity : AppCompatActivity() {
                         draftItems = nextDraft,
                         cancelTimer = true
                     )
+                    refreshGatewayStatus(quiet = true)
                 } else {
                     lifecycleManager.onErrorReported()
                     lifecycleManager.updateDialogContent(
@@ -691,6 +703,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun confirmAndTransferBasket(basket: StoreBasket) {
+        if (basket.isSplit) {
+            val byStore = basket.items.groupBy { it.store.ifBlank { basket.store } }
+            if (byStore.size > 1) {
+                val entries = byStore.entries.toList()
+                val labels = entries.map { (storeName, items) ->
+                    val sum = items.sumOf { it.lineTotalKop }
+                    "$storeName (${items.size} поз. · ${MoneyFormatter.formatKop(sum)})"
+                }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle("Мультизаказ: выберите магазин для переноса")
+                    .setItems(labels) { _, which ->
+                        val (storeName, storeItems) = entries[which]
+                        val subBasket = basket.copy(
+                            store = storeName,
+                            isSplit = false,
+                            placeSlug = storeItems.firstOrNull { it.storePoint.isNotBlank() }?.storePoint.orEmpty(),
+                            deliveryKop = null,
+                            feesKop = null,
+                            items = storeItems.toMutableList()
+                        )
+                        confirmAndTransferBasket(subBasket)
+                    }
+                    .setNegativeButton("Отмена", null)
+                    .show()
+                return
+            }
+        }
         val summary = basket.items.joinToString("\n") {
             "• ${it.name} × ${it.packs} (${MoneyFormatter.formatKop(it.lineTotalKop)})"
         }
@@ -942,13 +981,21 @@ class MainActivity : AppCompatActivity() {
 
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                 if (request?.isForMainFrame == true) {
-                    appendTransferLog("WebView ошибка: ${error?.description}")
+                    val desc = error?.description?.toString() ?: "ошибка сети"
+                    appendTransferLog("WebView ошибка: $desc")
+                    if (transferEngine.isBusy) {
+                        transferEngine.onMainFrameNetworkError(desc)
+                    }
                 }
             }
 
             override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?) {
                 if (request?.isForMainFrame == true) {
-                    appendTransferLog("WebView HTTP ${errorResponse?.statusCode}")
+                    val code = errorResponse?.statusCode ?: 0
+                    appendTransferLog("WebView HTTP $code")
+                    if (transferEngine.isBusy) {
+                        transferEngine.onMainFrameHttpError(request.url?.toString().orEmpty(), code)
+                    }
                 }
             }
         }

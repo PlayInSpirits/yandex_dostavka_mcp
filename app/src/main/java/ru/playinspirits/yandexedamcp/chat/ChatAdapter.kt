@@ -112,10 +112,12 @@ class ChatAdapter(
                 val chip = TextView(ctx).apply {
                     text = basket.formatChipLabel()
                     textSize = 13f
-                    setTextColor(0xFF111827.toInt())
-                    setPadding(28, 14, 28, 14)
+                    val isSelectedChip = idx == msg.selectedBasketIndex
+                    setTextColor(0xFF0F172A.toInt())
+                    setTypeface(typeface, if (isSelectedChip) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                    setPadding(30, 14, 30, 14)
                     setBackgroundResource(
-                        if (idx == msg.selectedBasketIndex) R.drawable.bg_chip_store_selected
+                        if (isSelectedChip) R.drawable.bg_chip_store_selected
                         else R.drawable.bg_chip_store
                     )
                     val lp = LinearLayout.LayoutParams(
@@ -229,7 +231,10 @@ class ChatAdapter(
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
                         setPadding(dp(10), dp(10), dp(10), dp(10))
-                        setBackgroundResource(R.drawable.bg_product_card)
+                        setBackgroundResource(
+                            if (isSelected) R.drawable.bg_product_card_selected
+                            else R.drawable.bg_product_card
+                        )
                         layoutParams = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -242,8 +247,8 @@ class ChatAdapter(
                     }
                     val image = ImageView(ctx).apply {
                         layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginEnd = dp(10) }
-                        setBackgroundColor(0xFFF3F4F6.toInt())
-                        setPadding(dp(2), dp(2), dp(2), dp(2))
+                        setBackgroundResource(R.drawable.bg_thumb_frame)
+                        setPadding(dp(4), dp(4), dp(4), dp(4))
                         scaleType = ImageView.ScaleType.FIT_CENTER
                         contentDescription = "Открыть фото: ${card.name}"
                         if (!card.imageUrl.isNullOrBlank()) {

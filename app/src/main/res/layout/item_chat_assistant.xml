@@ -24,8 +24,11 @@
             android:id="@+id/txtWarnings"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:textColor="#B45309"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_warning_box"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="8dp"
+            android:textColor="#92400E"
             android:textSize="12sp"
             android:visibility="gone" />
 
@@ -63,11 +66,17 @@
             android:orientation="vertical"
             android:visibility="gone">
 
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginBottom="8dp"
+                android:background="#E2E8F0" />
+
             <TextView
                 android:id="@+id/txtBasketTotal"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textColor="#111827"
+                android:textColor="#0F172A"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -76,18 +85,18 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:textColor="#6B7280"
+                android:textColor="#475569"
                 android:textSize="12sp" />
 
             <Button
                 android:id="@+id/btnTransferBasket"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:layout_marginTop="8dp"
+                android:layout_height="48dp"
+                android:layout_marginTop="10dp"
                 android:backgroundTint="#FCE000"
                 android:text="Перенести корзину в Яндекс Еду"
                 android:textAllCaps="false"
-                android:textColor="#111827"
+                android:textColor="#0F172A"
                 android:textSize="14sp"
                 android:textStyle="bold" />
         </LinearLayout>

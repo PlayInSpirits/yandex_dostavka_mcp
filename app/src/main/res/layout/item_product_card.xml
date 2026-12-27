@@ -12,9 +12,9 @@
         android:id="@+id/imgProduct"
         android:layout_width="56dp"
         android:layout_height="56dp"
-        android:background="#F3F4F6"
+        android:background="@drawable/bg_thumb_frame"
         android:contentDescription="Фото товара"
-        android:padding="2dp"
+        android:padding="4dp"
         android:scaleType="fitCenter" />
 
     <LinearLayout
@@ -55,8 +55,10 @@
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:background="@drawable/bg_qty_stepper"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingHorizontal="2dp">
 
         <Button
             android:id="@+id/btnQtyMinus"
